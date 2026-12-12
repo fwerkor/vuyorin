@@ -230,7 +230,7 @@ async function checkAuth(){
 void checkAuth();
 function frame(t:number){
   const dt=Math.min(.05,(t-lastFrame)/1000);lastFrame=t;
-  const demo=!started&&previewParameters.get('showcase')==='cockpit';
+  const demo=!started&&['cockpit','footwell','backseat','grade'].includes(previewParameters.get('showcase')??'');
   const seat=demo?pool.cars.length-2:driving;
   pool.update(dt,world.camera.position.x,world.camera.position.z,seat);
   if(seat===undefined)cockpit.hide();
@@ -246,6 +246,7 @@ function frame(t:number){
       const eye=cockpit.set(car,dt);
       x=car.x;z=car.z;y=eye.y;yaw=eye.yaw;
       world.setView(eye.x,eye.y,eye.z,eye.yaw,eye.pitch);
+      world.camera.quaternion.copy(eye.orientation);
       interactionHint.textContent=(car.speed<-.05?'R  ':'D'+(car.gear+1)+'  ')+Math.round(Math.abs(car.speed)*3.6)+' km/h　 鼠标环视　 W/S 油门与制动　 A/D 转向　 空格手刹　 F 下车';
       interactionHint.classList.add('visible');
       cross.classList.remove('visible');
@@ -286,8 +287,16 @@ function frame(t:number){
       bay:[-180,60,107,-.82,-.18],lift:[38,5.26,-141,0,0]
     };
     if(demo){
-      const eye=cockpit.set({...pool.cars[seat!],x:28,z:-49,yaw:Math.PI/2},dt);
+      const slope=showcase==='grade';
+      const yaw=slope?-.56:Math.PI/2;
+      const pitch=slope?Math.atan(.17):0;
+      const sy=Math.sin(yaw/2),cy=Math.cos(yaw/2),sp=Math.sin(pitch/2),cp=Math.cos(pitch/2);
+      cockpit.hide();
+      if(showcase==='footwell')cockpit.look(-140,342);
+      if(showcase==='backseat')cockpit.look(-915,136);
+      const eye=cockpit.set({...pool.cars[seat!],x:slope?16.3:28,y:slope?8.68:3.58,z:slope?-1330:-49,yaw,q:[cy*sp,sy*cp,-sy*sp,cy*cp]},dt);
       world.setView(eye.x,eye.y,eye.z,eye.yaw,eye.pitch);
+      world.camera.quaternion.copy(eye.orientation);
     }else if(showcase&&views[showcase])world.setView(...views[showcase]);
     else if(showcase==='halo-inside'){
       world.setView(28+Math.sin(t*.00012)*.45,HALO_LEVELS[0]+1.68,-125.8,

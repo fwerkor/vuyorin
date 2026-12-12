@@ -1,12 +1,29 @@
 import * as THREE from 'three';
 import type { ScenicTree, ScenicRock } from '../shared/city';
-const pine = new THREE.ConeGeometry(2.3,7.7,7);
+import {crown,leaves} from './foliage';
+import {hash2} from '../shared/world';
+function fir(){
+  const positions:number[]=[],uv:number[]=[];
+  for(let layer=0;layer<9;layer++)for(let j=0;j<8;j++){
+    const angle=j*Math.PI/4+layer*2.399;
+    const r=(2.6-layer*.232)*(.8+.27*hash2(j,layer));
+    for(const i of [0,1,2,2,1,3]){
+      const u=i%2,v=i>>1,t=r*(1.15-v*.94),b=(u-.5)*r*1.44;
+      positions.push(Math.sin(angle)*t+Math.cos(angle)*b,-3.52+layer*.78+v*1.89,Math.cos(angle)*t-Math.sin(angle)*b);
+      uv.push(u,v);
+    }
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.computeVertexNormals();return g;
+}
+const pine=fir();
 const stem = new THREE.CylinderGeometry(.3,.42,4,7);
-const broad = new THREE.IcosahedronGeometry(3.2,1);
+const broad=crown.clone().scale(2.65,2.51,2.65);
 const rockGeo = new THREE.DodecahedronGeometry(1,0);
 const barkMat=new THREE.MeshStandardMaterial({color:'#463f35',roughness:.98});
-const leafMat=new THREE.MeshStandardMaterial({color:'#315941',roughness:.96,flatShading:true});
-const broadMat=new THREE.MeshStandardMaterial({color:'#496d43',roughness:.99,flatShading:true});
+const leafMat=leaves.clone();leafMat.color.set('#477354');
+const broadMat=leaves.clone();broadMat.color.set('#779546');
 const stoneMat=new THREE.MeshStandardMaterial({color:'#67716b',roughness:.94,flatShading:true});
 export function makeScenery(treesAll: ScenicTree[], rocksAll: ScenicRock[], lod:number):THREE.Group{
   const group=new THREE.Group();
@@ -22,9 +39,9 @@ export function makeScenery(treesAll: ScenicTree[], rocksAll: ScenicRock[], lod:
     const trunks=new THREE.InstancedMesh(stem,barkMat,arr.length);
     for(let i=0;i<arr.length;i++){
       const t=arr[i];
-      dummy.rotation.set(0,t.kind===0?.8:0,0);
+      dummy.rotation.set(0,t.scale*17,0);
       dummy.position.set(t.x,t.y+5.5*t.scale,t.z);
-      dummy.scale.setScalar(t.scale);dummy.updateMatrix();crowns.setMatrixAt(i,dummy.matrix);
+      dummy.scale.setScalar(t.scale);dummy.updateMatrix();crowns.setMatrixAt(i,dummy.matrix);crowns.setColorAt(i,new THREE.Color().setScalar(.72+hash2(t.x,t.z)*.52));
       dummy.position.set(t.x,t.y+2*t.scale,t.z);
       dummy.updateMatrix();trunks.setMatrixAt(i,dummy.matrix);
     }

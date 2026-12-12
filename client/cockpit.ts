@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
-import {streetY} from '../shared/boulevard';
+
 import {recenter} from '../shared/handling';
 import type {Car} from '../shared/drive';
 import {wrapAngle} from '../shared/world';
@@ -34,6 +34,28 @@ export class Cockpit{
       const obj=new T.Mesh(g,m);obj.position.set(x,y,z);group.add(obj);return obj;
     }
     const bar=(x:number,y:number,z:number,w:number,h:number,d:number,m:T.Material,r=0)=>box(cabin,m,x,y,z,w,h,d,r);
+    // Closed passenger cell. Structural panels overlap at corners and
+    // behind the trim, including below the console and the rear bench.
+    bar(0,.301,.06,1.83,.113,3.54,black);
+    bar(0,.548,-1.081,1.824,.55,.21,black);
+    bar(0,.59,1.556,1.817,.72,.195,leather);
+    bar(0,.69,-1.63,1.762,.19,1.18,black);
+    bar(0,.453,.26,.32,.25,2.66,leather,.034);
+    bar(0,.845,1.73,1.78,.149,.87,paint,.025);
+    for(const side of [-1,1]){
+      bar(side*.861,.591,.16,.119,.549,3.02,leather);
+      bar(side*.828,.381,.1,.165,.15,2.94,black,.012);
+      bar(side*.787,.376,-.52,.084,.125,.95,leather,.016);
+      bar(side*.42,.365,-.46,.592,.024,.854,leather,.011);
+      bar(side*.42,.388,.307,.56,.118,.696,black,.032);
+      bar(side*.83,.893,1.35,.109,.16,.59,headliner,.026);
+      for(let j=0;j<11;j++)bar(side*.42,.38,-.82+j*.038,.53,.006,.009,black);
+    }
+    for(const [px,w] of [[-.47,.135],[-.27,.076]]){
+      bar(px,.536,-.82,.039,.277,.043,satin).rotation.x=-.36;
+      bar(px,.454,-.755,w,.123,.046,black,.009).rotation.x=-.36;
+      for(let k=-2;k<=2;k++)bar(px,.454+k*.019,-.727-k*.006,w*.86,.005,.009,leather);
+    }
     // Cowl, dash cap, brushed aluminium trim and a recessed instrument binnacle.
     bar(0,.78,-1.57,1.72,.134,1.18,paint,.06).rotation.x=.108;
     bar(0,.755,-.79,1.81,.32,.67,leather,.062);
@@ -129,9 +151,8 @@ export class Cockpit{
   mirror(renderer:T.WebGLRenderer,scene:T.Scene,time:number){
     if(!this.cabin.visible||time-this.lastMirror<95||Math.abs(this.head)>1.7)return;
     this.lastMirror=time;
-    this.rear.position.copy(this.cabin.position);
-    this.rear.position.y+=1.26;
-    this.rear.rotation.set(-.048,this.cabin.rotation.y+Math.PI,0,'YXZ');
+    this.rear.position.set(0,1.26,0).applyQuaternion(this.cabin.quaternion).add(this.cabin.position);
+    this.rear.quaternion.copy(this.cabin.quaternion).multiply(new T.Quaternion().setFromEuler(new T.Euler(-.048,Math.PI,0,'YXZ')));
     const prior=renderer.getRenderTarget();
     const shadow=renderer.shadowMap.needsUpdate;
     this.cabin.visible=false;
@@ -147,12 +168,12 @@ export class Cockpit{
   }
   look(dx:number,dy:number){
     this.head=T.MathUtils.clamp(this.head-dx*.00265,-2.64,2.64);
-    this.tilt=T.MathUtils.clamp(this.tilt-dy*.00265,-.86,.66);this.idle=0;
+    this.tilt=T.MathUtils.clamp(this.tilt-dy*.00265,-1.34,.78);this.idle=0;
   }
   hide(){this.cabin.visible=false;this.idle=this.head=this.tilt=this.lean=0;}
   set(car:Car,dt:number){
     this.cabin.visible=true;
-    this.cabin.rotation.y=car.yaw;this.cabin.position.set(car.x,streetY,car.z);
+    this.cabin.quaternion.set(...car.q);this.cabin.position.set(car.x,car.y,car.z);
     this.idle+=dt;
     this.head=recenter(this.head,car.speed,this.idle,dt);
     this.tilt=recenter(this.tilt,car.speed,this.idle,dt);
@@ -173,6 +194,7 @@ export class Cockpit{
       c.fillText(car.handbrake?'PARK BRAKE':'km/h     •     V U Y O R I N',27,151);
       this.last=label;this.digits.needsUpdate=true;
     }
-    return {x:this.eye.x,y:this.eye.y,z:this.eye.z,yaw:wrapAngle(car.yaw+this.head),pitch:this.tilt-.16};
+    const orientation=this.cabin.quaternion.clone().multiply(new T.Quaternion().setFromEuler(new T.Euler(this.tilt-.16,this.head,0,'YXZ')));
+    return {orientation,x:this.eye.x,y:this.eye.y,z:this.eye.z,yaw:wrapAngle(car.yaw+this.head),pitch:this.tilt-.16};
   }
 }

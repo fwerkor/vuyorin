@@ -8,7 +8,7 @@ export const districts=[
   {name:'车站商圈',x:262,z:-724},
   {name:'北街',x:-305,z:-1099},
   {name:'逐日海滩',x:-448,z:56},
-  {name:'云岭公路',x:ridgeX(-1570),z:-1570}
+  {name:'云岭公路',x:ridgeX(-1791),z:-1791}
 ];
 export function district(x:number,z:number){
   if(z<NORTH)return 8;

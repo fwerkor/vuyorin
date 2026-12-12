@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {fleet,type Car} from '../shared/drive';
-import {streetY} from '../shared/boulevard';
+
 import {blendHeading} from '../shared/handling';
 
 const paint=['#b12d22','#cab89d','#197477','#303e4a','#e3e4e0','#304a68','#e28818'];
@@ -72,13 +72,13 @@ export class MotorPool{
   private draw(c:Car,dt:number){
     const slot=this.slots.get(c.id);
     if(slot===undefined)return;
-    const m=new T.Matrix4().makeRotationY(c.yaw).setPosition(c.x,streetY,c.z);
+    const m=new T.Matrix4().makeRotationFromQuaternion(new T.Quaternion(...c.q)).setPosition(c.x,c.y,c.z);
     if(c.id===this.hidden)m.makeTranslation(0,-800,0);
     for(const mesh of this.layers){mesh.setMatrixAt(slot,m);mesh.instanceMatrix.needsUpdate=true;}
     this.spin[c.id]-=c.speed*dt/.354;
     for(let j=0;j<4;j++){
       const t=new T.Matrix4().makeRotationY(j<2?c.steer:0).multiply(new T.Matrix4().makeRotationX(this.spin[c.id]));
-      t.setPosition(j%2?.871:-.871,.355,j<2?-1.36:1.36).premultiply(m);
+      t.setPosition(j%2?.871:-.871,c.wheels[j],j<2?-1.36:1.36).premultiply(m);
       for(const mesh of this.wheels){mesh.setMatrixAt(4*slot+j,t);mesh.instanceMatrix.needsUpdate=true;}
     }
   }
@@ -88,7 +88,7 @@ export class MotorPool{
       this.targets.set(c.id,c);
       const v=this.cars[c.id];
       if(!c.driver||Math.hypot(c.x-v.x,c.z-v.z)>6)Object.assign(v,c);
-      const {x,z,yaw,...state}=c;
+      const {x,y,z,yaw,q,wheels,...state}=c;
       Object.assign(v,state);
     }
   }
@@ -127,6 +127,10 @@ export class MotorPool{
       const sin=Math.sin(c.yaw),cos=Math.cos(c.yaw);
       v.x+=(c.x-lead*(sin*c.speed+cos*c.lateral)-v.x)*a;
       v.z+=(c.z-lead*(cos*c.speed-sin*c.lateral)-v.z)*a;
+      v.y+=(c.y+c.vy*lead-v.y)*a;
+      const target=new T.Quaternion(...c.q).premultiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),lead*c.turn));
+      v.q=new T.Quaternion(...v.q).slerp(target,a).toArray();
+      for(let j=0;j<4;j++)v.wheels[j]+=(c.wheels[j]-v.wheels[j])*a;
       v.yaw=blendHeading(v.yaw,c.yaw+lead*c.turn,a);
       this.draw(v,dt);
       if(!c.driver)this.targets.delete(id);

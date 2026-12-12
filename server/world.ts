@@ -113,13 +113,15 @@ export function attachMultiplayer(server: HTTPServer, physics: PhysicsRuntime,
     tick++;
     advanceCabin(physics.cabin,TICK_MS/1000);
     physics.updateScenery([...actors.values()].map(a=>a.state));
+    const drivers=[];
     for (const actor of actors.values()){
       if(actor.state.car===undefined)integrate(actor,TICK_MS/1000,physics);
       else {
         const stale=Date.now()-actor.lastInputAt>750;
-        garage.step(actor.state,stale?{...DEFAULT_INPUT,jump:true}:actor.input,TICK_MS/1000);
+        drivers.push({player:actor.state,input:stale?{...DEFAULT_INPUT,jump:true}:actor.input});
       }
     }
+    garage.advance(drivers,TICK_MS/1000);
     physics.world.step();
     if (tick % 2 === 0) for (const actor of actors.values()) {
       const a = actor.state;

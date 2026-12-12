@@ -23,7 +23,7 @@ test('one driver, braking, reverse, collision, exit and disconnect',async()=>{
     assert.equal(pool.toggle(p),false);
     const before=c.yaw;
     step(1,-1);assert.ok(c.yaw>before);
-    for(let i=0;i<42;i++)step(0,0,true);
+    for(let i=0;i<62;i++)step(0,0,true);
     assert.equal(c.speed,0);
     step(-1);assert.ok(c.speed<0);
     step(0,0,true);

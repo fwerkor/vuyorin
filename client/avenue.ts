@@ -72,9 +72,20 @@ export function avenue(group:T.Group,cx:number,cz:number,lod:number){
 const road=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide});
 function pass(group:T.Group,cx:number,cz:number){
   const pos:number[]=[],rgb:number[]=[];
+  const posts:T.Matrix4[]=[],colors:T.Color[]=[];
   const widths=[-5.7,-5.2,-5.05,-.12,.12,5.05,5.2,5.7];
   for(let z=cz*96-48;z<cz*96+48;z+=3){
     if(z< -1800||z>=NORTH||Math.round(ridgeX(z)/96)!==cx)continue;
+    // Flexible edge delineators follow the curves and face both directions.
+    if(z%12===0)for(const s of [-1,1]){
+      const yaw=Math.atan2(ridgeX(z+1)-ridgeX(z-1),2);
+      const add=(h:number,w:number,d:number,y:number,color:string)=>{
+        posts.push(new T.Matrix4().makeRotationY(yaw).scale(new T.Vector3(w,h,d)).setPosition(ridgeX(z)+s*6,ridgeY(z)+y,z));
+        colors.push(new T.Color(color));
+      };
+      add(1.22,.152,.12,.57,'#ddd9c9');add(.32,.16,.14,.94,'#263239');
+      add(.113,.102,.155,.97,s>0?'#ff9225':'#fff5c9');
+    }
     for(let i=0;i<7;i++){
       const c=new T.Color(i===3?'#e6ac36':i%2?'#e8e3c7':'#3d4447');
       for(const k of [0,2,1,1,2,3]){
@@ -82,6 +93,11 @@ function pass(group:T.Group,cx:number,cz:number){
         pos.push(ridgeX(t)+widths[i+(k%2)],ridgeY(t)+.19,t);rgb.push(c.r,c.g,c.b);
       }
     }
+  }
+  if(posts.length){
+    const markers=new T.InstancedMesh(box,base,posts.length);
+    posts.forEach((m,i)=>{markers.setMatrixAt(i,m);markers.setColorAt(i,colors[i]);});
+    markers.castShadow=markers.receiveShadow=true;group.add(markers);
   }
   if(!pos.length)return;
   const g=new T.BufferGeometry();

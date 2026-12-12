@@ -219,7 +219,7 @@ export class GameWorld {
   }
   setView(x:number,y:number,z:number,yaw:number,pitch:number){
     this.camera.position.set(clampWorld(x),y,clampWorld(z));
-    this.camera.rotation.y=yaw; this.camera.rotation.x=pitch;
+    this.camera.rotation.set(pitch,yaw,0,'YXZ');
   }
   render(dt:number) {
     this.shore.update(this.elapsed);

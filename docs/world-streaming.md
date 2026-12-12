@@ -21,11 +21,15 @@ deployment. See the [source notice](../client/public/royale/credits.html).
 ## Cars
 
 Parking order defines vehicle IDs. The server owns occupancy, collision
-and motion. Each 50 ms tick is subdivided into steps of at most 10 ms
-with shorter sweeps at high speeds. Steering controls front wheel angle.
-The brake acts against longitudinal motion and the handbrake reduces rear
-lateral grip. Cars remain constrained to the urban terrace.
+and motion. Each 50 ms tick advances all active vehicles together through
+six rigid-body steps. Each 1,510 kg car has a lower hull, upper cabin,
+four independent ground rays, damped springs, load-limited tire forces
+and rear handbrake. Steering changes the direction of the front tire
+forces. Wheel rays query terrain. The chassis handles impact against
+obstacles. Cars can leave the urban terrace and drive the mountain pass.
 
-The camera tracks the driver's seat. Mouse angles stay local. Only bounded
-yaw is sent to the server. Snapshots arrive at 10 Hz. The renderer follows
-the shortest angle and caps extrapolation at 100 ms.
+The camera, rear mirror, exterior body, avatar collision proxy and wheel
+meshes use the replicated chassis pose and suspension state. Steering
+and head look are independent. The driver sees a sealed footwell,
+bulkheads and rear bench. Snapshots arrive at 10 Hz, with capped
+extrapolation and shortest-arc quaternion interpolation.

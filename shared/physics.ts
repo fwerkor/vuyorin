@@ -1,3 +1,6 @@
+import {Quaternion,Vector3} from 'three';
+import type {Car} from './drive.js';
+import {onRidge} from './atlas.js';
 import {resort} from './resort.js';
 import {idleCabin,inside,cabinPose} from './elevator.js';
 import {fixtures,streetY,wheelFeet} from './boulevard.js';
@@ -21,7 +24,7 @@ type Collider=import('@dimforge/rapier3d-compat').Collider;
 interface Actor { collider:Collider; }
 const physicsGravity=17.5;
 export function groundHeight(x:number,z:number):number {
-  return isCity(x,z) ? CITY_BASE+.18 : Math.max(terrainHeight(x,z),SEA_LEVEL-1.35);
+  return onRidge(x,z)?terrainHeight(x,z)+.18:isCity(x,z) ? CITY_BASE+.18 : Math.max(terrainHeight(x,z),SEA_LEVEL-1.35);
 }
 
 /** Physically simulated, shared between the authoritative server and client prediction. */
@@ -38,13 +41,20 @@ export class PhysicsRuntime {
       {x:0,y:Math.sin(yaw/2),z:0,w:Math.cos(yaw/2)},new RAPIER.Cuboid(.925,.73,2.22),
       undefined,undefined,this.autos[id]);
   }
-  placeCar(c:{id:number;x:number;z:number;yaw:number}){
-    const col=this.autos[c.id];
-    col.setTranslation({x:c.x,y:streetY+.75,z:c.z});
-    col.setRotation({x:0,y:Math.sin(c.yaw/2),z:0,w:Math.cos(c.yaw/2)});
+  get rapier(){return RAPIER;}
+  get carColliders(){return this.autos;}
+  vehicleCleanup?:()=>void;
+  transientColliders(){
+    return [...this.scenery.values()].flat().concat([...this.actors.values()].map(a=>a.collider));
   }
-  clearDoor(c:{id:number;x:number;z:number},p:{x:number;z:number;id?:string}){
-    const ray=new RAPIER.Ray({x:c.x,y:streetY+1,z:c.z},{x:p.x-c.x,y:0,z:p.z-c.z});
+  placeCar(c:Car){
+    const col=this.autos[c.id],q=new Quaternion(...c.q);
+    const centre=new Vector3(0,.75,0).applyQuaternion(q).add(new Vector3(c.x,c.y,c.z));
+    col.setTranslation(centre);
+    col.setRotation(q);
+  }
+  clearDoor(c:Car,p:{x:number;z:number;id?:string}){
+    const ray=new RAPIER.Ray({x:c.x,y:c.y+1,z:c.z},{x:p.x-c.x,y:groundHeight(p.x,p.z)-c.y,z:p.z-c.z});
     const own=p.id?this.actors.get(p.id)?.collider:undefined;
     return !this.world.castRay(ray,1,true,undefined,undefined,this.autos[c.id],undefined,col=>col.handle!==own?.handle);
   }
@@ -238,6 +248,7 @@ export class PhysicsRuntime {
     return this.world.colliders.len();
   }
   free():void {
+    this.vehicleCleanup?.();
     this.world.free();
   }
 }

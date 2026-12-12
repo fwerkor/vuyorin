@@ -40,7 +40,8 @@ and [asset pipeline](docs/world-streaming.md). Press F near a parked car to ente
 A/D steers, Space applies the handbrake and F exits once stationary.
 Look around the cabin with the mouse. When moving, the view returns to
 center after 1.35 seconds without mouse input. Two vehicles are
-parked behind the plaza spawn. The observation wheel is scenery. Only the hotel has accessible interiors.
+parked behind the plaza spawn. Press M then 9 to navigate to the mountain
+pass. A northbound car is parked near the bottom of the climb. The observation wheel is scenery. Only the hotel has accessible interiors.
 
 Move with WASD, sprint with Shift and jump with Space. M opens a north-up
 district chart. Keys 1–9 select a destination. The arrow gives a direct
