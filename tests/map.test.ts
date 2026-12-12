@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFile } from 'node:fs/promises';
+
 import { BUILDINGS, sceneryForChunk } from '../shared/city.js';
 
 import { WORLD_LIMIT, CHUNK_SIZE, terrainHeight, terrainBiome } from '../shared/world.js';
 import { PhysicsRuntime, groundHeight, EYE_HEIGHT } from '../shared/physics.js';
-import { decodeTile } from '../client/terrain-binary.js';
+import { generateChunk } from '../client/chunk.js';
 import { withinWorld } from '../client/terrain-data.js';
 
 test('the v1 world is strictly bounded and terrain stays deterministic', () => {
@@ -23,13 +23,11 @@ test('the v1 world is strictly bounded and terrain stays deterministic', () => {
   assert.ok(BUILDINGS.length>=40);
 });
 
-test('baked terrain bytes decode at every LOD and agree with server-side height', async () => {
+test('terrain meshes generate at every LOD and agree with server-side height', async () => {
   const coords:[[number,number],[number,number],[number,number]]=[[0,0],[0,-3],[20,20]];
   for(const [cx,cz] of coords){
-    const raw=await readFile(new URL(`../client/public/world/v1/${cx}_${cz}.bin`,import.meta.url));
-    const source=raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.byteLength);
     for(let lod=0;lod<3;lod++){
-      const decoded=decodeTile(source,{key:cx+','+cz,cx,cz,lod});
+      const decoded=generateChunk({key:cx+','+cz,cx,cz,lod});
       const steps=32/(2**lod);
       assert.equal(decoded.positions.length/3,(steps+1)*(steps+1)+4*(steps+1));
       assert.ok(decoded.indices.length>0);
@@ -39,7 +37,7 @@ test('baked terrain bytes decode at every LOD and agree with server-side height'
           const k=(j*(steps+1)+i)*3;
           const x=cx*CHUNK_SIZE+decoded.positions[k];
           const z=cz*CHUNK_SIZE+decoded.positions[k+2];
-          assert.ok(Math.abs(decoded.positions[k+1]-terrainHeight(x,z))<.063,'baked height quantization');
+          assert.ok(Math.abs(decoded.positions[k+1]-terrainHeight(x,z))<.0001,'generated ground height');
         }
       }
       const reference=sceneryForChunk(cx,cz);
@@ -47,9 +45,6 @@ test('baked terrain bytes decode at every LOD and agree with server-side height'
       assert.equal(decoded.rocks.length,reference.rocks.length);
     }
   }
-  await assert.rejects(async()=>{
-    decodeTile(new Uint8Array([1,2,3,4]).buffer,{key:'0,0',cx:0,cz:0,lod:0});
-  });
 });
 
 test('both ground-floor wings connect to the lobby',async()=>{

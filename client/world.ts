@@ -1,11 +1,11 @@
 import {makeResort} from './resort';
 import {Seafront} from './coast';
 import {buildCity} from './metropolis';
-import {HDRLoader} from 'three/addons/loaders/HDRLoader.js';
+
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
+import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
@@ -58,7 +58,7 @@ export class GameWorld {
   private sun: THREE.DirectionalLight;
 
   private elapsed = 0;
-  private useBloom = true;
+
   stats(){return this.streamer.stats();}
 
   constructor(canvas: HTMLCanvasElement) {
@@ -152,18 +152,26 @@ export class GameWorld {
     water.frustumCulled = false; this.scene.add(water); this.water = water;
     buildCity(this.scene);
     this.scene.add(makeResort(this.waterTime));
-    new HDRLoader().load('/royale/kloofendal_48d_partly_cloudy_puresky-hdri.hdr',env=>{
-      env.mapping=THREE.EquirectangularReflectionMapping;
-      this.scene.environment=env;this.scene.environmentIntensity=.46;
-      this.scene.background=env;this.scene.backgroundIntensity=.68;
-      this.sky.visible=false;
-    });
+    const pmrem=new THREE.PMREMGenerator(this.renderer);
+    const environment=new THREE.Scene();
+    environment.add(sky.clone());
+    this.scene.environment=pmrem.fromScene(environment,.035,.1,4000).texture;
+    this.scene.environmentIntensity=.47;
+    pmrem.dispose();
     this.shore=new Seafront(this.scene);
-    this.composer = new EffectComposer(this.renderer);
+    const gl=this.renderer.getContext() as WebGL2RenderingContext;
+    const hdr=!!gl.getExtension('EXT_color_buffer_float');
+    const samples=gl.getInternalformatParameter(gl.RENDERBUFFER,hdr?gl.RGBA16F:gl.RGBA8,gl.SAMPLES) as Int32Array;
+    const target=new THREE.WebGLRenderTarget(innerWidth,innerHeight,{
+      type:hdr?THREE.HalfFloatType:THREE.UnsignedByteType,
+      samples:Math.max(0,...Array.from(samples).filter(n=>n<=4))
+    });
+    this.composer=new EffectComposer(this.renderer,target);
+    this.composer.setPixelRatio(this.renderer.getPixelRatio());
     this.composer.addPass(new RenderPass(this.scene,this.camera));
     this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .27, .55, .84));
-    this.composer.addPass(new SMAAPass());
     this.composer.addPass(new OutputPass());
+    this.composer.addPass(new FXAAPass());
     window.addEventListener('resize', () => this.resize());
   }
   hasInteractionTarget(x:number,y:number,z:number):boolean {
@@ -235,7 +243,7 @@ export class GameWorld {
       let delta=(a.yaw-a.mesh.rotation.y + Math.PI*3)%(Math.PI*2)-Math.PI;
       a.mesh.rotation.y+=delta*Math.min(1,dt*10);
     }
-    if(this.useBloom) this.composer.render();else this.renderer.render(this.scene,this.camera);
+    this.composer.render();
   }
   resize(){
     this.camera.aspect=innerWidth/innerHeight;this.camera.updateProjectionMatrix();

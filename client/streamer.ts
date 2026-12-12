@@ -2,7 +2,7 @@ import {horizon} from './horizon';
 import * as THREE from 'three';
 import { CHUNK_SIZE } from '../shared/world';
 import { withinWorld, type TerrainRequest } from './terrain-data';
-import { decodeTile, type LoadedChunk } from './terrain-binary';
+import { generateChunk, type LoadedChunk } from './chunk';
 import { makeCityChunk } from './city';
 import { makeScenery } from './scenery';
 
@@ -125,9 +125,7 @@ export class WorldStreamer {
     for(const task of tasks.slice(0,room)){
       this.pending.set(task.key,task);
       if(this.worker) this.worker.postMessage(task);
-      else fetch(`/world/v1/${task.cx}_${task.cz}.bin?map=royale1`)
-        .then(r=>{if(!r.ok)throw new Error('map asset '+r.status);return r.arrayBuffer();})
-        .then(bytes=>this.accept(decodeTile(bytes,task)))
+      else Promise.resolve().then(()=>this.accept(generateChunk(task)))
         .catch(e=>{this.pending.delete(task.key);this.failed.set(task.key,performance.now());console.warn(e);});
     }
   }

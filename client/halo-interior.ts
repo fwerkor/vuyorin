@@ -14,19 +14,12 @@ const box=new THREE.BoxGeometry(1,1,1);
 const cylinder=new THREE.CylinderGeometry(1,1,1,24);
 const sphere=new THREE.IcosahedronGeometry(1,2);
 const rounded=new RoundedBoxGeometry(1,1,1,3,.09);
-const loader=new THREE.TextureLoader();
+import {pattern} from './surfaces';
 const mats=new Map<HaloFinish,THREE.Material>();
 const textureFiles:Partial<Record<HaloFinish,string>>={
   blacksteel:'graphite', bronze:'brass', marble:'marble', timber:'walnut',
   terrazzo:'terrazzo',fabric:'fabric'
 };
-function texture(name:string):THREE.Texture{
-  const map=loader.load('/assets/halo/'+name+'.png');
-  map.colorSpace=THREE.SRGBColorSpace;
-  map.anisotropy=4;
-  map.wrapS=map.wrapT=THREE.RepeatWrapping;
-  return map;
-}
 function mat(name:HaloFinish):THREE.Material {
   const existing=mats.get(name);
   if(existing)return existing;
@@ -63,7 +56,7 @@ function mat(name:HaloFinish):THREE.Material {
       blacksteel:.4,bronze:.34,marble:.05,timber:.02,terrazzo:.11,fabric:0
     };
     result=new THREE.MeshStandardMaterial({
-      map:texture(textureFiles[name]!),
+      map:pattern(textureFiles[name]!),
       roughness:roughness[name]??.6,metalness:metalness[name]??0
     });
   }

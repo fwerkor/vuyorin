@@ -1,4 +1,6 @@
-import {MotorPool,EngineSound} from './cars';
+import {Cockpit} from './cockpit';
+import {EngineSound} from './engine';
+import {MotorPool} from './cars';
 import {closestCar} from '../shared/drive';
 import {Guide} from './guide';
 import {HotelLift} from './halo-interior';
@@ -17,6 +19,7 @@ import { isMoving, reconcileSelf, shouldSendInput } from '../shared/movement-syn
 const canvas=document.getElementById('world') as HTMLCanvasElement;
 const world=new GameWorld(canvas);
 const pool=new MotorPool(world.scene);
+const cockpit=new Cockpit(world.scene);
 const motorSound=new EngineSound();
 let driving:number|undefined;
 const previewParameters=new URLSearchParams(location.search);
@@ -151,7 +154,7 @@ function input():ClientInput {
   return {type:'input',seq,
     forward:Number(held.has('KeyW')||held.has('ArrowUp'))-Number(held.has('KeyS')||held.has('ArrowDown')),
     strafe:Number(held.has('KeyD')||held.has('ArrowRight'))-Number(held.has('KeyA')||held.has('ArrowLeft')),
-    yaw, sprint:held.has('ShiftLeft')||held.has('ShiftRight'),jump:held.has('Space'),interact:held.has('KeyE')};
+    yaw:wrapAngle(yaw), sprint:held.has('ShiftLeft')||held.has('ShiftRight'),jump:held.has('Space'),interact:held.has('KeyE')};
 }
 function sendInput(now:number,urgent=false):void {
   if(socket?.readyState!==WebSocket.OPEN)return;
@@ -187,6 +190,7 @@ document.addEventListener('pointerlockchange',()=>{firstMotion=true;if(!started)
 document.addEventListener('mousemove',(e)=>{if(document.pointerLockElement!==canvas)return;
   if(guide.visible)return;
   if(firstMotion){firstMotion=false;if(Math.hypot(e.movementX,e.movementY)>75)return;}
+  if(driving!==undefined){cockpit.look(e.movementX,e.movementY);return;}
   yaw=wrapAngle(yaw-e.movementX*.0024); pitch=clamp(pitch-e.movementY*.0023,-1.45,1.45);
 });
 document.addEventListener('keydown',e=>{
@@ -226,8 +230,11 @@ async function checkAuth(){
 void checkAuth();
 function frame(t:number){
   const dt=Math.min(.05,(t-lastFrame)/1000);lastFrame=t;
-  pool.update(dt,world.camera.position.x,world.camera.position.z);
-  motorSound.update(driving===undefined?undefined:pool.cars[driving],held.has('KeyW')||held.has('KeyS')?1:0);
+  const demo=!started&&previewParameters.get('showcase')==='cockpit';
+  const seat=demo?pool.cars.length-2:driving;
+  pool.update(dt,world.camera.position.x,world.camera.position.z,seat);
+  if(seat===undefined)cockpit.hide();
+  motorSound.update(driving===undefined||document.hidden?undefined:pool.cars[driving],input().forward);
   if(started){
     const m=input();
     const motion={x,y,z,vy,grounded,jumpHeld,interactHeld};
@@ -236,10 +243,10 @@ function frame(t:number){
     hint.classList.toggle('visible',driving===undefined);
     if(driving!==undefined){
       const car=pool.cars[driving];
-      x=car.x;z=car.z;y=groundHeight(x,z)+EYE_HEIGHT;yaw=car.yaw;
-      const d=physics!.cameraDistance(driving,x,z,yaw);
-      world.setView(x+Math.sin(yaw)*d,y+.38*d,z+Math.cos(yaw)*d,yaw,-.29);
-      interactionHint.textContent=(car.speed<0?'R  ':'D  ')+Math.round(Math.abs(car.speed)*3.6)+' km/h　 W/S 加速与倒车　 A/D 转向　 空格刹车　 F 下车';
+      const eye=cockpit.set(car,dt);
+      x=car.x;z=car.z;y=eye.y;yaw=eye.yaw;
+      world.setView(eye.x,eye.y,eye.z,eye.yaw,eye.pitch);
+      interactionHint.textContent=(car.speed<-.05?'R  ':'D'+(car.gear+1)+'  ')+Math.round(Math.abs(car.speed)*3.6)+' km/h　 鼠标环视　 W/S 油门与制动　 A/D 转向　 空格手刹　 F 下车';
       interactionHint.classList.add('visible');
       cross.classList.remove('visible');
     }else{
@@ -278,7 +285,10 @@ function frame(t:number){
       beach:[-459,7,44,2.28,.04],park:[421,6,-274,.12,.05],skyline:[130,178,-309,.99,-.255],ridge:[70,75,-1700,3.1,-.17],
       bay:[-180,60,107,-.82,-.18],lift:[38,5.26,-141,0,0]
     };
-    if(showcase&&views[showcase])world.setView(...views[showcase]);
+    if(demo){
+      const eye=cockpit.set({...pool.cars[seat!],x:28,z:-49,yaw:Math.PI/2},dt);
+      world.setView(eye.x,eye.y,eye.z,eye.yaw,eye.pitch);
+    }else if(showcase&&views[showcase])world.setView(...views[showcase]);
     else if(showcase==='halo-inside'){
       world.setView(28+Math.sin(t*.00012)*.45,HALO_LEVELS[0]+1.68,-125.8,
         Math.sin(t*.00012)*.06,-.075);
@@ -288,11 +298,12 @@ function frame(t:number){
       world.setView(28+Math.sin(t*.00008)*1.7,8,-58,
         Math.sin(t*.00007)*.06,.34);
     }else{
-      world.setView(-76+Math.sin(t*.00006)*8,24,-18,-.72+Math.sin(t*.00006)*.04,.11);
+      world.setView(SPAWN.x,groundHeight(SPAWN.x,SPAWN.z)+EYE_HEIGHT,SPAWN.z,0,.27);
     }
     interactionHint.classList.remove('visible');
   }
   elevator.update(physics?.cabin??idleCabin(),world.camera.position.x,world.camera.position.z);
+  cockpit.mirror(world.renderer,world.scene,t);
   world.render(dt);
   requestAnimationFrame(frame);
 }

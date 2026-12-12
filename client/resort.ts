@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {crown,leaves} from './foliage';
-import {surface} from './metropolis';
+import {surface} from './surfaces';
 import {hotel} from '../shared/city';
 import {CITY_BASE,hash2} from '../shared/world';
 import {resort} from '../shared/resort';
@@ -13,7 +13,7 @@ function stone(id:string){
       vec3 span=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
       vec2 repeatSize=(abs(normal.y)>.8?span.xz:(abs(normal.x)>.8?span.zy:span.xy))/3.;
       vMapUv*=repeatSize;
-      vNormalMapUv*=repeatSize;
+
     `);
   };
   return m;
@@ -32,7 +32,7 @@ export function makeResort(clock:{value:number}){
   const g=new T.Group();g.position.set(hotel.x,CITY_BASE,hotel.z);
   const standard=(color:string,metalness=0,roughness=.6)=>new T.MeshStandardMaterial({color,metalness,roughness});
   const palette={
-    asphalt:stone('asphalt_02'),carpet:standard('#8b2422'),bronze:standard('#715034',.57,.26),
+    asphalt:surface('asphalt_02'),carpet:standard('#8b2422'),bronze:standard('#715034',.57,.26),
     ashlar:stone('sandstone_blocks_05'),oak:stone('brown_planks_03'),sand:stone('concrete_tiles_02'),
     hedge:stone('grass_path_2'),gold:standard('#cf9350',.72,.26),dark:standard('#263039',.43,.36),
     glass:new T.MeshStandardMaterial({color:'#85b8c8',transparent:true,opacity:.28,depthWrite:false,metalness:.55,roughness:.12}),

@@ -7,10 +7,6 @@
   "scripts": {
     "dev": "concurrently -k \"vite --host 0.0.0.0\" \"tsx watch server/index.ts\"",
     "build": "vite build && tsc -p tsconfig.server.json",
-    "bake:world": "tsx scripts/bake-world.ts",
-    "assets:fetch": "tsx scripts/fetch-city-assets.ts",
-    "assets:architecture": "python3 scripts/bake-architecture-textures.py",
-    "assets:halo": "python3 scripts/bake-interior-textures.py",
     "start": "node dist-server/server/index.js",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit",
     "test": "node --import tsx --test tests/*.test.ts"

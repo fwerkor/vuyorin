@@ -5,20 +5,8 @@ import {designs,drawSection,shops} from './facades';
 import {BUILDINGS} from '../shared/city';
 import {CITY_BASE} from '../shared/world';
 
-const loader=new T.TextureLoader();
-const materials=new Map<string,T.MeshStandardMaterial>();
-export function surface(id:string){
-  let mat=materials.get(id);
-  if(mat)return mat;
-  const map=loader.load('/royale/'+id+'-Diffuse.jpg');
-  const normalMap=loader.load('/royale/'+id+'-nor_gl.jpg');
-  for(const tex of [map,normalMap]){
-    tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=4;
-  }
-  map.colorSpace=T.SRGBColorSpace;
-  mat=new T.MeshStandardMaterial({map,normalMap,normalScale:new T.Vector2(.53,.53),roughness:.81,side:T.DoubleSide});
-  materials.set(id,mat);return mat;
-}
+import {surface} from './surfaces';
+export {surface} from './surfaces';
 
 class ShapeBatch{
   pos:number[]=[];uv:number[]=[];rgb:number[]=[];

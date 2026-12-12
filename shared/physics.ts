@@ -48,10 +48,6 @@ export class PhysicsRuntime {
     const own=p.id?this.actors.get(p.id)?.collider:undefined;
     return !this.world.castRay(ray,1,true,undefined,undefined,this.autos[c.id],undefined,col=>col.handle!==own?.handle);
   }
-  cameraDistance(id:number,x:number,z:number,yaw:number){
-    const hit=this.world.castRay(new RAPIER.Ray({x,y:streetY+1.6,z},{x:Math.sin(yaw),y:.38,z:Math.cos(yaw)}),7,true,undefined,undefined,this.autos[id]);
-    return hit?Math.max(.2,hit.timeOfImpact-.28):7;
-  }
   cabin=idleCabin();
   private constructor(){
     this.world=new RAPIER.World({x:0,y:-physicsGravity,z:0});

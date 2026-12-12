@@ -18,12 +18,12 @@ test('one driver, braking, reverse, collision, exit and disconnect',async()=>{
     const step=(forward:number,strafe=0,jump=false)=>{
       pool.step(p,{type:'input',seq:1,forward,strafe,jump,sprint:false,yaw:0},.05);ph.world.step();
     };
-    for(let i=0;i<28;i++)step(1);
+    for(let i=0;i<34;i++)step(1);
     assert.ok(p.x>41&&p.z> -56,JSON.stringify(c));
     assert.equal(pool.toggle(p),false);
     const before=c.yaw;
     step(1,-1);assert.ok(c.yaw>before);
-    for(let i=0;i<18;i++)step(0,0,true);
+    for(let i=0;i<42;i++)step(0,0,true);
     assert.equal(c.speed,0);
     step(-1);assert.ok(c.speed<0);
     step(0,0,true);

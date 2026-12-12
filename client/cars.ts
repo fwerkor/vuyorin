@@ -2,7 +2,7 @@ import * as T from 'three';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {fleet,type Car} from '../shared/drive';
 import {streetY} from '../shared/boulevard';
-import {wrapAngle} from '../shared/world';
+import {blendHeading} from '../shared/handling';
 
 const paint=['#b12d22','#cab89d','#197477','#303e4a','#e3e4e0','#304a68','#e28818'];
 function shell(rows:number[][]){
@@ -21,7 +21,9 @@ function shell(rows:number[][]){
 }
 export class MotorPool{
   cars=fleet();
+  private hidden?:number;
   private targets=new Map<number,Car>();
+  private elapsed=0;
   private slots=new Map<number,number>();
   private anchor={x:Infinity,z:Infinity};
   private layers:T.InstancedMesh[]=[];
@@ -71,6 +73,7 @@ export class MotorPool{
     const slot=this.slots.get(c.id);
     if(slot===undefined)return;
     const m=new T.Matrix4().makeRotationY(c.yaw).setPosition(c.x,streetY,c.z);
+    if(c.id===this.hidden)m.makeTranslation(0,-800,0);
     for(const mesh of this.layers){mesh.setMatrixAt(slot,m);mesh.instanceMatrix.needsUpdate=true;}
     this.spin[c.id]-=c.speed*dt/.354;
     for(let j=0;j<4;j++){
@@ -80,14 +83,21 @@ export class MotorPool{
     }
   }
   receive(cars:Car[]){
+    this.elapsed=0;
     for(const c of cars){
       this.targets.set(c.id,c);
       const v=this.cars[c.id];
       if(!c.driver||Math.hypot(c.x-v.x,c.z-v.z)>6)Object.assign(v,c);
-      v.driver=c.driver;v.speed=c.speed;v.steer=c.steer;
+      const {x,z,yaw,...state}=c;
+      Object.assign(v,state);
     }
   }
-  update(dt:number,x:number,z:number){
+  update(dt:number,x:number,z:number,hidden?:number){
+    if(this.hidden!==hidden){
+      const previous=this.hidden;this.hidden=hidden;
+      if(previous!==undefined)this.draw(this.cars[previous],0);
+      if(hidden!==undefined)this.draw(this.cars[hidden],0);
+    }
     let refresh=Math.hypot(x-this.anchor.x,z-this.anchor.z)>18;
     if(!refresh)for(const c of this.targets.values()){
       const d=Math.hypot(x-c.x,z-c.z);
@@ -107,36 +117,19 @@ export class MotorPool{
       for(const mesh of this.layers)mesh.count=this.slots.size;
       for(const mesh of this.wheels)mesh.count=this.slots.size*4;
     }
-    const a=1-Math.exp(-dt*17);
+    // Travel smoothly between authoritative 10 Hz samples. Limit any
+    // extrapolation during packet gaps so a frozen tab cannot coast away.
+    const a=1-Math.exp(-dt*23);
+    const lead=Math.min(.1,this.elapsed);
+    this.elapsed+=dt;
     for(const [id,c] of this.targets){
       const v=this.cars[id];
-      v.x+=(c.x-v.x)*a;v.z+=(c.z-v.z)*a;v.yaw+=wrapAngle(c.yaw-v.yaw)*a;
+      const sin=Math.sin(c.yaw),cos=Math.cos(c.yaw);
+      v.x+=(c.x-lead*(sin*c.speed+cos*c.lateral)-v.x)*a;
+      v.z+=(c.z-lead*(cos*c.speed-sin*c.lateral)-v.z)*a;
+      v.yaw=blendHeading(v.yaw,c.yaw+lead*c.turn,a);
       this.draw(v,dt);
       if(!c.driver)this.targets.delete(id);
     }
-  }
-}
-
-// Local motor note, unlocked by the vehicle key and silent while walking.
-export class EngineSound{
-  private graph?:{audio:AudioContext;osc:OscillatorNode;volume:GainNode;filter:BiquadFilterNode};
-  unlock(){
-    if(!window.AudioContext)return;
-    if(!this.graph){
-      const audio=new AudioContext(),osc=audio.createOscillator(),filter=audio.createBiquadFilter(),volume=audio.createGain();
-      osc.type='sawtooth';filter.type='lowpass';volume.gain.value=0;
-      osc.connect(filter);filter.connect(volume);volume.connect(audio.destination);osc.start();
-      this.graph={audio,osc,volume,filter};
-    }
-    void this.graph.audio.resume();
-  }
-  update(car:Car|undefined,pedal:number){
-    if(!this.graph)return;
-    const {audio,osc,volume,filter}=this.graph,t=audio.currentTime;
-    const speed=Math.abs(car?.speed??0);
-    const ratio=1+Math.floor(speed/8);
-    osc.frequency.setTargetAtTime(37+speed*10/ratio+Math.abs(pedal)*9,t,.12);
-    filter.frequency.setTargetAtTime(126+speed*6+Math.abs(pedal)*84,t,.12);
-    volume.gain.setTargetAtTime(car?.driver?(.028+.022*Math.abs(pedal)):0,t,.08);
   }
 }

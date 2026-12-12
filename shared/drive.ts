@@ -1,11 +1,12 @@
+import {integrateCar} from './handling.js';
 import {parking,streetY} from './boulevard.js';
 import {wrapAngle,isCity} from './world.js';
 import type {ClientInput,PlayerState} from './protocol.js';
 import type {PhysicsRuntime} from './physics.js';
 
-export interface Car {id:number;x:number;z:number;yaw:number;speed:number;steer:number;driver:string}
+export interface Car {id:number;x:number;z:number;yaw:number;speed:number;steer:number;driver:string;turn:number;lateral:number;gear:number;rpm:number;shift:number;handbrake:boolean}
 export function fleet():Car[]{
-  return parking.map(({x,z,yaw},id)=>({id,x,z,yaw,speed:0,steer:0,driver:''}));
+  return parking.map(({x,z,yaw},id)=>({id,x,z,yaw,speed:0,steer:0,driver:'',turn:0,lateral:0,gear:0,rpm:820,shift:0,handbrake:false}));
 }
 export function closestCar(cars:Car[],p:{x:number;y:number;z:number}){
   if(Math.abs(p.y-streetY-1.7)>.85)return;
@@ -16,20 +17,16 @@ export function closestCar(cars:Car[],p:{x:number;y:number;z:number}){
   }
   return best;
 }
-function approach(a:number,b:number,step:number){return a+Math.sign(b-a)*Math.min(step,Math.abs(b-a));}
 export function drive(c:Car,m:ClientInput,dt:number,physics:PhysicsRuntime){
-  const v=c.speed;
-  const braking=v*m.forward<0;
-  c.speed=approach(v,m.jump?0:m.forward*(m.forward<0?9:32),
-    dt*(m.jump?22:braking?14:m.forward?8.7:3.2));
-  c.steer=approach(c.steer,-m.strafe*.56/(1+Math.abs(v)*.067),dt*2.3);
-  const steps=Math.max(1,Math.ceil(Math.abs(c.speed)*dt/.2));
-  const ds=c.speed*dt/steps;
-  for(let k=0;k<steps;k++){
-    const yaw=wrapAngle(c.yaw+ds*Math.tan(c.steer)/2.72);
-    const x=c.x-Math.sin(yaw)*ds,z=c.z-Math.cos(yaw)*ds;
+  const n=Math.max(1,Math.ceil(dt*Math.max(100,Math.hypot(c.speed,c.lateral)/.17)));
+  const h=dt/n;
+  for(let k=0;k<n;k++){
+    integrateCar(c,m,h);
+    const yaw=wrapAngle(c.yaw+c.turn*h);
+    const x=c.x-h*(Math.sin(yaw)*c.speed+Math.cos(yaw)*c.lateral);
+    const z=c.z-h*(Math.cos(yaw)*c.speed-Math.sin(yaw)*c.lateral);
     if(!isCity(x-2.5,z-2.5)||!isCity(x+2.5,z+2.5)||physics.carBlocked(c.id,x,z,yaw)){
-      c.speed=0;break;
+      c.speed=c.turn=c.lateral=0;break;
     }
     Object.assign(c,{x,z,yaw});
   }
@@ -42,7 +39,7 @@ export class Garage{
   release(p:PlayerState){
     if(p.car===undefined)return;
     const c=this.cars[p.car];
-    c.driver='';c.speed=c.steer=0;delete p.car;
+    c.driver='';c.speed=c.steer=c.turn=c.lateral=c.shift=c.gear=0;c.rpm=820;c.handbrake=false;delete p.car;
   }
   toggle(p:PlayerState){
     if(p.car===undefined){
