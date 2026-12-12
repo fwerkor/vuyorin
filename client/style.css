@@ -78,3 +78,4 @@
 #center-cross.ready{border-color:#ffc155;background:#ffba44a8;box-shadow:0 0 12px #ffa333}
 #intro .actions{flex-wrap:wrap;gap:10px}
 #solo{cursor:pointer;color:#ffda9a;border:1px solid #e2ae64;background:#172a30e0}
+#destination,.hint,#coords,#compass,#online{text-shadow:0 1px 3px #07141b,0 0 6px #07141b}

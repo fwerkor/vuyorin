@@ -201,8 +201,16 @@ enter.addEventListener('click',()=>start());
 soloButton.addEventListener('click',()=>start(true));
 canvas.addEventListener('mousedown',e=>{if(e.button===0 && document.pointerLockElement===canvas)pulse();});
 canvas.addEventListener('click',()=>{if(started&&document.pointerLockElement!==canvas)canvas.requestPointerLock?.();});
-document.addEventListener('pointerlockchange',()=>{if(!started)return;if(document.pointerLockElement!==canvas){hint.textContent='点击画面恢复视角 · ESC 释放鼠标 · E 使用电梯';}else hint.textContent='W A S D 移动 · 鼠标环视 · SHIFT 奔跑 · 空格跳跃 · E 使用电梯';});
+let firstMotion=true;
+document.addEventListener('pointerlockchange',()=>{
+  firstMotion=true;
+  if(!started)return;if(document.pointerLockElement!==canvas){hint.textContent='点击画面恢复视角 · ESC 释放鼠标 · E 使用电梯';}else hint.textContent='W A S D 移动 · 鼠标环视 · SHIFT 奔跑 · 空格跳跃 · E 使用电梯';});
 document.addEventListener('mousemove',(e)=>{if(document.pointerLockElement!==canvas)return;
+  // Some browsers send the cursor warp from the menu button to the canvas centre.
+  if(firstMotion){
+    firstMotion=false;
+    if(Math.hypot(e.movementX,e.movementY)>75)return;
+  }
   yaw=wrapAngle(yaw-e.movementX*.0024); pitch=clamp(pitch-e.movementY*.0023,-1.45,1.45);
 });
 document.addEventListener('keydown',e=>{
