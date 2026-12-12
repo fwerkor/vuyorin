@@ -1,3 +1,4 @@
+import {Garage} from '../shared/drive.js';
 import {advanceCabin,requestCabin} from '../shared/elevator.js';
 import WebSocket, { WebSocketServer } from 'ws';
 import type { Server as HTTPServer, IncomingMessage } from 'node:http';
@@ -8,7 +9,7 @@ import { DEFAULT_APPEARANCE, validAppearance } from '../shared/appearance.js';
 import type { ClientInput, ClientMessage, PlayerState, ServerMessage } from '../shared/protocol.js';
 import { userFromRequest, type User } from './auth.js';
 
-interface Actor { socket: WebSocket; user: User; state: PlayerState; input: ClientInput; lastSeq: number; vy: number; grounded: boolean; jumpHeld: boolean; interactHeld:boolean; }
+interface Actor { lastInputAt:number; socket: WebSocket; user: User; state: PlayerState; input: ClientInput; lastSeq: number; vy: number; grounded: boolean; jumpHeld: boolean; interactHeld:boolean; }
 const actors = new Map<string, Actor>();
 const DEFAULT_INPUT: ClientInput = { type: 'input', seq: 0, forward: 0, strafe: 0, yaw: 0, sprint: false, jump: false, interact:false };
 const TICK_MS = 50;
@@ -38,6 +39,7 @@ function integrate(a: Actor, dt: number, physics: PhysicsRuntime) {
 export function attachMultiplayer(server: HTTPServer, physics: PhysicsRuntime,
   authenticate: (req:IncomingMessage)=>User|null=userFromRequest): WebSocketServer {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 8192, perMessageDeflate: false });
+  const garage=new Garage(physics);
   const activeByUser=new Map<string,string>();
   server.on('upgrade', (req: IncomingMessage, socket, head) => {
     const user = authenticate(req);
@@ -55,6 +57,7 @@ export function attachMultiplayer(server: HTTPServer, physics: PhysicsRuntime,
     if(previousId){
       const previous=actors.get(previousId);
       if(previous){
+        garage.release(previous.state);
         actors.delete(previousId);
         physics.removeActor(previousId);
         previous.socket.close(4009,'Account entered in another tab');
@@ -69,7 +72,7 @@ export function attachMultiplayer(server: HTTPServer, physics: PhysicsRuntime,
       const cy=groundHeight(cx,cz)+EYE_HEIGHT;
       if(physics.canOccupy(cx,cy,cz)){spawnX=cx;spawnZ=cz;spawnY=cy;break;}
     }
-    const actor: Actor = { socket, user, state: { id, name: user.name, x: spawnX, y: spawnY, z: spawnZ, yaw: 0, appearance:{...DEFAULT_APPEARANCE} }, input: { ...DEFAULT_INPUT }, lastSeq: 0, vy: 0, grounded: true, jumpHeld: false, interactHeld:false };
+    const actor: Actor = { lastInputAt:Date.now(),socket, user, state: { id, name: user.name, x: spawnX, y: spawnY, z: spawnZ, yaw: 0, appearance:{...DEFAULT_APPEARANCE} }, input: { ...DEFAULT_INPUT }, lastSeq: 0, vy: 0, grounded: true, jumpHeld: false, interactHeld:false };
     actors.set(id, actor);
     activeByUser.set(user.id,id);
     physics.setActorPosition(id,actor.state);
@@ -78,14 +81,19 @@ export function attachMultiplayer(server: HTTPServer, physics: PhysicsRuntime,
       let msg: ClientMessage;
       try { msg = JSON.parse(data.toString()) as ClientMessage; } catch { socket.close(1003, 'invalid message'); return; }
       if(actors.get(id)!==actor)return;
-      if(msg?.type==='floor' && Number.isInteger(msg.floor)){
-        if(physics.cabin.duration)return;
+      if(msg?.type==='vehicle'){
+        if(garage.toggle(actor.state)){
+          actor.vy=0;actor.grounded=true;actor.jumpHeld=false;
+          actor.input={...DEFAULT_INPUT,yaw:actor.state.yaw};
+        }else send(socket,{type:'error',message:actor.state.car===undefined?'请靠近空车，确保车门前没有遮挡':'请停稳并留出下车空间'});
+      }else if(msg?.type==='floor' && Number.isInteger(msg.floor)){
+        if(actor.state.car!==undefined||physics.cabin.duration)return;
         const feet=(a:Actor)=>({x:a.state.x,z:a.state.z,y:a.state.y-EYE_HEIGHT});
         requestCabin(physics.cabin,feet(actor),msg.floor,[...actors.values()].map(feet));
       }else if (validInput(msg)) {
         if (msg.seq <= actor.lastSeq) return;
         actor.lastSeq = msg.seq;
-        actor.input = msg;
+        actor.input = msg;actor.lastInputAt=Date.now();
       } else if (msg?.type === 'appearance' && validAppearance(msg.appearance)) {
         actor.state.appearance={...msg.appearance};
       } else if (msg?.type === 'ping' && typeof msg.sent === 'number' && Number.isFinite(msg.sent)) {
@@ -94,7 +102,7 @@ export function attachMultiplayer(server: HTTPServer, physics: PhysicsRuntime,
     });
     const cleanup=()=>{
       // A replaced socket must not remove the new actor or account binding.
-      if(actors.get(id)===actor){actors.delete(id);physics.removeActor(id);}
+      if(actors.get(id)===actor){garage.release(actor.state);actors.delete(id);physics.removeActor(id);}
       if(activeByUser.get(user.id)===id)activeByUser.delete(user.id);
     };
     socket.on('close', cleanup);
@@ -105,12 +113,18 @@ export function attachMultiplayer(server: HTTPServer, physics: PhysicsRuntime,
     tick++;
     advanceCabin(physics.cabin,TICK_MS/1000);
     physics.updateScenery([...actors.values()].map(a=>a.state));
-    for (const actor of actors.values()) integrate(actor, TICK_MS / 1000, physics);
+    for (const actor of actors.values()){
+      if(actor.state.car===undefined)integrate(actor,TICK_MS/1000,physics);
+      else {
+        const stale=Date.now()-actor.lastInputAt>750;
+        garage.step(actor.state,stale?{...DEFAULT_INPUT,jump:true}:actor.input,TICK_MS/1000);
+      }
+    }
     physics.world.step();
     if (tick % 2 === 0) for (const actor of actors.values()) {
       const a = actor.state;
       const players = [...actors.values()].filter(b => (b.state.x - a.x) ** 2 + (b.state.z - a.z) ** 2 < MAX_VISIBLE_DISTANCE_SQ).map(b => b.state);
-      send(actor.socket, { type: 'snapshot', cabin:physics.cabin, players, ack: actor.lastSeq, time: Date.now(), online: actors.size });
+      send(actor.socket, { type: 'snapshot', cars:[...garage.changed], cabin:physics.cabin, players, ack: actor.lastSeq, time: Date.now(), online: actors.size });
     }
   }, TICK_MS);
   wss.on('close', () => clearInterval(timer));

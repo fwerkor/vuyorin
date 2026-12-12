@@ -21,8 +21,9 @@ function stone(id:string){
 function nameplate(group:T.Group,y:number,z:number,width:number){
   const canvas=document.createElement('canvas');canvas.width=1536;canvas.height=192;
   const ctx=canvas.getContext('2d')!;
-  ctx.font='146px Georgia, serif';ctx.textAlign='center';ctx.fillStyle='#ffe4a2';
-  ctx.fillText('A U R E L I A',768,147);
+  ctx.font='122px Georgia, serif';ctx.textAlign='center';ctx.fillStyle='#ffe4a2';
+  ctx.fillText('A U R E L I A',768,103);
+  ctx.font='41px Georgia, serif';ctx.fillText('H O T E L    &    S P A',768,173);
   const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;map.anisotropy=8;
   const mesh=new T.Mesh(new T.PlaneGeometry(width,width/8),new T.MeshBasicMaterial({map,transparent:true,depthWrite:false}));
   mesh.position.set(0,y,z);group.add(mesh);
@@ -31,6 +32,7 @@ export function makeResort(clock:{value:number}){
   const g=new T.Group();g.position.set(hotel.x,CITY_BASE,hotel.z);
   const standard=(color:string,metalness=0,roughness=.6)=>new T.MeshStandardMaterial({color,metalness,roughness});
   const palette={
+    asphalt:stone('asphalt_02'),carpet:standard('#8b2422'),bronze:standard('#715034',.57,.26),
     ashlar:stone('sandstone_blocks_05'),oak:stone('brown_planks_03'),sand:stone('concrete_tiles_02'),
     hedge:stone('grass_path_2'),gold:standard('#cf9350',.72,.26),dark:standard('#263039',.43,.36),
     glass:new T.MeshStandardMaterial({color:'#85b8c8',transparent:true,opacity:.28,depthWrite:false,metalness:.55,roughness:.12}),
@@ -93,6 +95,51 @@ export function makeResort(clock:{value:number}){
   }));
   jets.frustumCulled=false;g.add(jets);
   put('sand',0,.08,17,154,.16,128);
+  // The access lanes join beneath the porte cochère. Door clearance 4.4m.
+  put('asphalt',0,.164,22,32,.024,6);
+  put('carpet',0,.19,8.7,4.4,.023,20.4);
+  put('carpet',0,.19,34,4.4,.023,16);
+  put('carpet',0,.19,0,11,.025,9);
+  put('gold',0,.208,0,6,.013,6,true);
+  put('teal',0,.22,0,5.77,.014,5.77,true);
+  for(let i=0;i<12;i++){
+    const a=i*Math.PI/6;
+    put('gold',2.35*Math.sin(a),.233,2.35*Math.cos(a),.17,.016,.17,true);
+  }
+  for(const s of [-1,1]){
+    put('asphalt',s*13.6,.165,54.7,5.44,.024,60);
+    for(const offset of [11.04,16.16])put('ivory',s*offset,.182,54.7,.09,.009,60);
+    for(const z of [9,34])put('gold',s*2.04,.211,z,.07,.01,z===9?19:16);
+    for(let k=0;k<7;k++){
+      const z=28.2+k*2.16;
+      put('gold',s*2.57,.68,z,.092,1.05,.092,true);
+      put('gold',s*2.57,.235,z,.4,.12,.4,true);
+      put('gold',s*2.57,1.25,z,.17,.15,.17,true);
+      if(k<6)put('carpet',s*2.57,1.1,z+1.08,.07,.074,2.16);
+    }
+    // Tall marble entry jambs, brass glazing bars and a layered cornice.
+    put('ashlar',s*4.16,3.6,18.38,.69,7.1,.82);
+    put('gold',s*4.16,3.6,18.82,.13,7.1,.12);
+    for(let j=0;j<5;j++)put('bronze',s*(5.8+2.66*j),7,18.16,.12,13.8,.25);
+    for(const y of [4.56,7.16,10.71,13.72])put('gold',s*9,y,18.29,18,.14,.31);
+    for(const x of [9,12]){
+      put('ashlar',s*x,3.63,26,1.16,7.16,1.16,true);
+      for(const y of [.43,.77,6.35,6.66])put('gold',s*x,y,26,1.32,.18,1.32,true);
+    }
+    put('dark',s*43,5.3,19.22,48,.29,2.85);
+    put('gold',s*43,5.16,20.66,48,.12,.12);
+    for(let j=0;j<12;j++)put('light',s*(21+j*4),5.12,20,.32,.12,.32,true);
+  }
+  put('ivory',0,9.47,24,29.3,.31,12.9);
+  put('bronze',0,9.71,24,28.65,.18,12.6);
+  for(let i=-12;i<=12;i++)put('light',i*1.08,7.04,29.74,.19,.1,.19,true);
+  // Screening and art wall behind reception.
+  put('oak',0,3.54,-17.64,16,6.8,.26);
+  for(let j=-22;j<=22;j++)put('gold',j*.34,3.57,-17.43,.054,6.34,.12);
+  put('teal',0,3.25,-17.3,8,4.56,.2);
+  for(let j=0;j<31;j++){
+    put('gold',-3.61+j*.24,3.25,-17.13,.142,1.6+Math.sin(j*.4)+.62*Math.cos(j*.63),.08);
+  }
   for(const s of [-1,1]){
     for(const dx of [3.6,4,14,31,32])put('slate',s*dx,.166,50,.14,.01,62);
     put('hedge',s*55,.17,48,28,.02,46);
@@ -117,7 +164,8 @@ export function makeResort(clock:{value:number}){
           put('dark',u+.33,y+1.81,z+.26*face,.09,3.28,.1);
           put(j%3?'ashlar':'ivory',u-2.07,y+1.8,z+.57*face,.26,3.6,1.42);
         }
-        put('teal',x,y+.6,z+face*1.19,w,.82,.1);
+        put('glass',x,y+.6,z+face*1.19,w,.82,.11);
+        for(let k=0;k<=bays*2;k++)put('bronze',x-w/2+k*2.16,y+.62,z+face*1.19,.062,.89,.16);
         put('gold',x,y+1.04,z+face*1.19,w,.09,.14);
         for(let j=-3;j<=3;j++)put('pane',x+face*(w/2+.03),y+1.81,-11+j*4.3,.17,2.96,3.62);
       }
@@ -127,7 +175,16 @@ export function makeResort(clock:{value:number}){
     for(let j=0;j<4;j++)put('gold',x,top+.48+j*.82,-11,20.6,.12,24.6);
     // Keep the lift shaft clear through the full height of the central block.
     put('ashlar',17.84*s,36.6,0,.42,44.8,28);
-    put('shade',0,36.6,s*13.9,36,44.8,.3);
+    put('pane',0,36.6,s*13.9,36,44.8,.3);
+    for(let i=0;i<11;i++){
+      for(let j=-3;j<=3;j++){
+        const u=j*4.42,y=16.22+i*3.7;
+        put(hash2(i,j)>.7?'linen':'shade',u,y,s*14.19,3.86,3.25,.19);
+        put('ivory',u,y-1.59,s*15.04,4.42,.25,2.51);
+        put('bronze',u,y-.53,s*16.21,4.42,.092,.12);
+        for(const a of [-1,0,1])put('bronze',u+a*1.48,y-1.02,s*16.2,.052,1.05,.11);
+      }
+    }
     for(let i=0;i<=12;i++)put('slate',0,14.36+i*3.7,s*14.2,36,.39,.48);
     for(let i=-8;i<=8;i++){
       put(i%4?'gold':'ashlar',i*2.21,36.65,s*14.5,i%4?.14:.51,45.2,1.23);
@@ -139,8 +196,22 @@ export function makeResort(clock:{value:number}){
   put('dark',0,8.43,29.63,28,1.66,.65);
   put('gold',0,9.29,29.64,28.1,.105,.77);
   nameplate(g,8.45,30,16);
-  put('dark',0,56.58,15.27,28,3.5,.36);
-  nameplate(g,56.54,15.52,29);
+  // The two side flags hang above the concierge stands.
+  for(const side of [-1,1]){
+    const x=side*11.92;
+    put('gold',x,8.3,30.87,.085,.085,2.44);
+    put('carpet',x,6.33,31.63,1.42,3.82,.054);
+    for(const offset of [-.62,.62])put('gold',x+offset,6.33,31.67,.04,3.82,.068);
+    const seal=new T.Mesh(new T.TorusGeometry(.445,.026,8,36),palette.gold);
+    seal.position.set(x,6.71,31.7);g.add(seal);
+    for(const dir of [-1,1]){
+      const stroke=new T.Mesh(new T.BoxGeometry(.055,.61,.044),palette.gold);
+      stroke.rotation.z=dir*.34;stroke.position.set(x+dir*.105,6.71,31.72);g.add(stroke);
+    }
+    put('gold',x,6.62,31.72,.29,.04,.055);
+  }
+  put('dark',0,56.58,15.41,28,3.5,.36);
+  nameplate(g,56.54,15.66,29);
   for(const radius of [5.4,5.65,6.1]){
     const ring=new T.Mesh(new T.RingGeometry(radius,radius+.11,96),palette.gold);
     ring.rotation.x=-Math.PI/2;ring.position.set(0,.18,73);g.add(ring);

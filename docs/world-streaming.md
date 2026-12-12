@@ -53,11 +53,13 @@ for step in download roads build streets materials; do
 done
 ```
 
-Build transforms the geometry into local metres and reserves the hotel lot.
-Each gzip .vyr stream contains little-endian uint32 vertex count and WebP size,
-then XYZUV signed int16 tuples scaled by 25 and 32000 respectively, followed
-by image bytes padded to even length. Proxies use the same footprints as
-server collisions. These omit overhangs, tunnels and detailed roof geometry.
-Streets clips road polygons, joins new coastal splines and emits fixtures.
-When changing the pack, version the asset URLs and deploy matching JSON,
-server and client together. Parked vehicles have no driving simulation.
+Build extracts ground outlines and heights. Street-facing architecture is
+constructed from those outlines in client/metropolis.ts. The independent
+shopfront and upper floor sections are drawn in client/facades.ts. A
+clockwise XZ winding keeps storefront lettering readable from outside.
+The source mesh atlases are no longer shipped.
+
+The shared parking order is also the vehicle ID order. The server sends
+changes to the parking defaults and assigns at most one driver per car.
+Driving is restricted to the flat urban terrace. Reverse and turning are
+kinematic with Rapier overlap checks at steps of 20 cm or less.

@@ -6,7 +6,6 @@ import {ridgeX,ridgeY,NORTH} from '../shared/atlas';
 const base=new T.MeshStandardMaterial({roughness:.71});
 const leaf=new T.MeshStandardMaterial({side:T.DoubleSide,roughness:.95});
 const box=new T.BoxGeometry(),trunk=new T.CylinderGeometry(.14,.24,1,9);
-const wheel=new T.CylinderGeometry(.35,.35,.2,14).rotateZ(Math.PI/2);
 import {crown,leaves} from './foliage';
 function plume(){
   const xyz:number[]=[];
@@ -28,7 +27,6 @@ function plume(){
   g.setAttribute('position',new T.Float32BufferAttribute(xyz,3));g.computeVertexNormals();return g;
 }
 const fronds=plume();
-const colors=['#c44530','#eed8ac','#157687','#f7b027','#515a65','#e7e9ee','#234b6d'];
 export function avenue(group:T.Group,cx:number,cz:number,lod:number){
   if(lod===2)return;
   const dummy=new T.Object3D();
@@ -43,24 +41,8 @@ export function avenue(group:T.Group,cx:number,cz:number,lod:number){
   for(const f of fixturesAt(cx,cz)){
     pivot=f;
     const {x,z,h,r,kind}=f;
-    if(kind==='auto'){
-      const color=colors[Math.floor(r*colors.length)];
-      put(box,color,x,.65,z,1.86,.74,4.46);
-      put(box,'#254154',x,1.21,z+.09,1.64,.51,2.48);
-      put(box,color,x,1.48,z+.09,1.6,.09,2.34);
-      if(lod)continue;
-      put(box,'#24313b',x,.48,z,1.88,.16,4.54);
-      for(const side of [-1,1]){
-        put(box,color,x+side*.82,1.17,z,.06,.65,.12);
-        put(box,color,x+side*.93,1.12,z-.93,.23,.13,.17);
-        put(box,'#d73524',x+side*.63,.79,z+2.24,.49,.16,.05);
-        put(box,'#f4f6d7',x+side*.63,.79,z-2.24,.49,.18,.05);
-        for(const k of [-1.44,1.44]){
-          put(wheel,'#171b1f',x+side*.88,.36,z+k);
-          put(wheel,'#929499',x+side*.9,.36,z+k,1,.56,.56);
-        }
-      }
-    }else if(kind==='light'){
+    if(kind==='auto')continue;
+    if(kind==='light'){
       put(trunk,'#364850',x,3,z,.67,6,.67);
       put(box,'#405361',x-.66,6,z,1.55,.11,.15);
       put(box,'#fff0b7',x-1.23,5.93,z,.53,.12,.33);

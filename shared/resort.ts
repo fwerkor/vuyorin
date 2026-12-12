@@ -84,3 +84,25 @@ for(const side of [-1,1]){
 add('dark',0,7.38,23.8,28,.58,12,false);
 add('gold',0,7.45,29.85,28,.55,.13,false);
 for(let i=-22;i<=22;i++)add(i%5===0?'light':'oak',i*.595,7.04,23.8,.36,.14,11.78,false);
+
+// Brass luggage trolleys with cases, and a concierge station under the canopy.
+for(const side of [-1,1]){
+  const x=side*5.7;
+  add('dark',x,.35,15.3,1.36,.14,.83);
+  for(const end of [-1,1]){
+    add('gold',x+end*.59,1.19,15.3,.055,1.74,.055,false,true);
+    for(const z of [15,15.6])add('dark',x+end*.55,.25,z,.13,.15,.13,false,true);
+  }
+  add('gold',x,2.04,15.3,1.23,.065,.063,false);
+  add('velvet',x-.24,.78,15.3,.56,.75,.5);
+  add('teal',x+.28,.71,15.3,.44,.62,.5);
+  for(const a of [-.43,-.05,.16,.4])add('gold',x+a,.74,15.56,.033,.61,.02,false);
+  add('ashlar',side*7.2,.82,27,1.76,1.34,.98);
+  add('oak',side*7.2,1.54,27,1.92,.12,1.1);
+  add('gold',side*7.2,1.32,27.5,1.78,.05,.06,false);
+  for(const z of [5,12]){
+    add('ashlar',side*4.5,3.63,z,.62,6.9,.62,true,true);
+    add('gold',side*4.5,.58,z,.76,.78,.76,true,true);
+    add('gold',side*4.5,6.73,z,.93,.34,.93,false,true);
+  }
+}

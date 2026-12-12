@@ -62,6 +62,19 @@ test('one role per account, replacement, safe spawn and outfit replication over 
     const snapshot=await waitFor(second,m=>m.type==='snapshot'&&m.online===2&&
       m.players.some(p=>p.name==='bob'&&p.appearance.body==='neon'));
     assert.equal(snapshot.type,'snapshot');
+    // Walk southeast to the valet bay, then observe the driver's car from Bob.
+    const input={type:'input',forward:-1,strafe:1,sprint:true,jump:false,yaw:0};
+    second.socket.send(JSON.stringify({...input,seq:1}));
+    await waitFor(second,m=>m.type==='snapshot'&&m.players.some(p=>p.name==='alice'&&p.x>33.35));
+    second.socket.send(JSON.stringify({...input,forward:0,strafe:0,seq:2}));
+    second.socket.send(JSON.stringify({type:'vehicle'}));
+    await waitFor(third,m=>m.type==='snapshot'&&m.cars.some(c=>c.driver===welcome.id));
+    second.socket.send(JSON.stringify({...input,forward:1,strafe:0,seq:3}));
+    await waitFor(third,m=>m.type==='snapshot'&&m.cars.some(c=>c.speed>4&&c.x>36.5));
+    second.socket.send(JSON.stringify({...input,forward:0,strafe:0,jump:true,seq:4}));
+    await waitFor(second,m=>m.type==='snapshot'&&m.ack===4&&m.cars.some(c=>c.speed===0));
+    second.socket.send(JSON.stringify({type:'vehicle'}));
+    await waitFor(third,m=>m.type==='snapshot'&&m.cars.some(c=>!c.driver));
     const clients=[second,third];
     for(let i=2;i<10;i++)clients.push(await connect('visitor-'+i));
     const states=await Promise.all(clients.map(c=>waitFor(c,m=>m.type==='snapshot'&&m.online===10)));

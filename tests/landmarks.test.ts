@@ -1,24 +1,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {readFileSync} from 'node:fs';
-import {gunzipSync} from 'node:zlib';
 import {BUILDINGS} from '../shared/city.js';
-import regions from '../shared/regions.json' with {type:'json'};
+import {design,oriented} from '../shared/architecture.js';
 
-test('every detailed district can replace its footprint proxy with complete meshes',()=>{
-  const detailed=BUILDINGS.filter(b=>b.region>=0);
-  assert.ok(detailed.length>2800);
-  assert.deepEqual(new Set(detailed.map(b=>b.region)),new Set(regions.map(r=>r[0])));
-  for(const [id] of regions){
-    const data=gunzipSync(readFileSync(new URL('../client/public/royale/'+id+'.vyr',import.meta.url)));
-    let i=0;
-    while(i<data.length){
-      const n=data.readUInt32LE(i),bytes=data.readUInt32LE(i+4);
-      assert.ok(n>0&&n%3===0);
-      i+=8+n*10;
-      if(bytes)assert.equal(data.toString('ascii',i+8,i+12),'WEBP');
-      i+=bytes+(bytes&1);
+test('all building rings face outwards and every commissioned facade is available',()=>{
+  const seen=new Set<number>();
+  for(const b of BUILDINGS.slice(1)){
+    seen.add(design(b));
+    assert.ok(b.rings.length>0);
+    for(const ring of b.rings){
+      const p=oriented(ring);
+      let a=0;
+      for(const [i,[x,z]] of p.entries()){
+        const [u,v]=p[(i+1)%p.length];
+        a+=x*v-u*z;
+      }
+      assert.ok(a<0,b.id);
     }
-    assert.equal(i,data.length);
   }
+  assert.deepEqual([...seen].sort(),[0,1,2,3,4,5,6,7,8,9]);
 });

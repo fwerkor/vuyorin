@@ -1,3 +1,5 @@
+import {MotorPool,EngineSound} from './cars';
+import {closestCar} from '../shared/drive';
 import {Guide} from './guide';
 import {HotelLift} from './halo-interior';
 import {inside,atLanding,advanceCabin,cabinPose,idleCabin} from '../shared/elevator';
@@ -14,6 +16,9 @@ import { isMoving, reconcileSelf, shouldSendInput } from '../shared/movement-syn
 
 const canvas=document.getElementById('world') as HTMLCanvasElement;
 const world=new GameWorld(canvas);
+const pool=new MotorPool(world.scene);
+const motorSound=new EngineSound();
+let driving:number|undefined;
 const previewParameters=new URLSearchParams(location.search);
 if(previewParameters.has('showcase') && previewParameters.get('clean')==='1')
   document.body.classList.add('showcase-clean');
@@ -92,33 +97,41 @@ function connect(){
     connection.send(JSON.stringify({type:'appearance',appearance}));
     status.textContent='已连接 · 世界在线';status.classList.add('live');
     sendInput(performance.now(),true);
-    showToast('欢迎来到雾曜纪');
+    showToast('广场靠海一侧有车，靠近按 F 驾驶');
   });
   connection.addEventListener('message',(evt)=>{
     if(socket!==connection)return;
     let msg:ServerMessage;try{msg=JSON.parse(evt.data);}catch{return;}
     if(msg.type==='welcome'){
-      selfId=msg.id;world.syncPlayers(msg.players,selfId);
-      physics?.syncRemoteActors(msg.players.filter(p=>p.id!==selfId));
+      selfId=msg.id;world.syncPlayers(msg.players.filter(p=>p.car===undefined),selfId);
+      physics?.syncRemoteActors(msg.players.filter(p=>p.id!==selfId&&p.car===undefined));
     }
+    else if(msg.type==='error')showToast(msg.message);
     else if(msg.type==='snapshot') {
       physics!.cabin=msg.cabin;
+      pool.receive(msg.cars);
+      for(const car of msg.cars)physics!.placeCar(car);
       online.textContent=String(msg.online);
       const self=msg.players.find(p=>p.id===selfId);
-      if(self){
+      if(self&&self.car!==driving){
+        driving=self.car;
+        ({x,y,z,yaw}=self);vy=0;pitch=.11;grounded=true;
+        physics!.removeActor('local');releaseAllInputs();
+      }
+      if(self&&driving===undefined){
         const m=input();
         if(!inside(x,z)||!msg.cabin.duration){
           const next=reconcileSelf({x,y,z},self,isMoving(m),msg.ack>=stopSeq,grounded);
           ({x,y,z}=next);
         }
       }
-      world.syncPlayers(msg.players,selfId);
-      physics?.syncRemoteActors(msg.players.filter(p=>p.id!==selfId));
+      world.syncPlayers(msg.players.filter(p=>p.car===undefined),selfId);
+      physics?.syncRemoteActors(msg.players.filter(p=>p.id!==selfId&&p.car===undefined));
     }
   });
   connection.addEventListener('close',event=>{
     if(socket!==connection)return;
-    socket=null;lastSent=null;selfId='';world.syncPlayers([],selfId);physics?.syncRemoteActors([]);
+    driving=undefined;motorSound.update(undefined,0);socket=null;lastSent=null;selfId='';world.syncPlayers([],selfId);physics?.syncRemoteActors([]);
     online.textContent='0';status.classList.remove('live');
     if(event.code===4009){
       if(guide.visible)guide.toggle();
@@ -170,7 +183,7 @@ async function start(){
 enter.addEventListener('click',start);
 canvas.addEventListener('click',()=>{if(started&&document.pointerLockElement!==canvas)canvas.requestPointerLock?.();});
 let firstMotion=true;
-document.addEventListener('pointerlockchange',()=>{firstMotion=true;if(!started)return;if(document.pointerLockElement!==canvas){hint.textContent='点击画面恢复视角 · ESC 释放鼠标 · M 地图';}else hint.textContent='W A S D 移动 · 鼠标环视 · SHIFT 奔跑 · 空格跳跃 · M 地图';});
+document.addEventListener('pointerlockchange',()=>{firstMotion=true;if(!started)return;if(document.pointerLockElement!==canvas){hint.textContent='点击画面恢复视角 · ESC 释放鼠标 · M 地图';}else hint.textContent='W A S D 移动 · 鼠标环视 · SHIFT 奔跑 · F 驾驶 · 空格跳跃 · M 地图';});
 document.addEventListener('mousemove',(e)=>{if(document.pointerLockElement!==canvas)return;
   if(guide.visible)return;
   if(firstMotion){firstMotion=false;if(Math.hypot(e.movementX,e.movementY)>75)return;}
@@ -181,6 +194,7 @@ document.addEventListener('keydown',e=>{
   if(started&&!e.repeat&&e.code==='KeyM'){releaseAllInputs();guide.toggle();return;}
   if(guide.visible){if(!e.repeat)guide.choose(e.code);return;}
   if(started && !e.repeat && socket?.readyState===WebSocket.OPEN){
+    if(e.code==='KeyF'){motorSound.unlock();socket.send(JSON.stringify({type:'vehicle'}));return;}
     const feet=y-EYE_HEIGHT;
     const floor=inside(x,z)?['Digit1','Digit2','Digit3'].indexOf(e.code):
       e.code==='KeyE'&&atLanding(x,z,feet)?haloFloorIndex(feet):-1;
@@ -192,7 +206,7 @@ document.addEventListener('keydown',e=>{
 });
 document.addEventListener('keyup',e=>{held.delete(e.code);sendInput(performance.now(),true);});
 function releaseAllInputs(){held.clear();sendInput(performance.now(),true);}
-window.addEventListener('blur',releaseAllInputs);
+window.addEventListener('blur',()=>{releaseAllInputs();motorSound.update(undefined,0);});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)releaseAllInputs();});
 async function checkAuth(){
   try {
@@ -212,28 +226,43 @@ async function checkAuth(){
 void checkAuth();
 function frame(t:number){
   const dt=Math.min(.05,(t-lastFrame)/1000);lastFrame=t;
+  pool.update(dt,world.camera.position.x,world.camera.position.z);
+  motorSound.update(driving===undefined?undefined:pool.cars[driving],held.has('KeyW')||held.has('KeyS')?1:0);
   if(started){
     const m=input();
     const motion={x,y,z,vy,grounded,jumpHeld,interactHeld};
     physics!.updateScenery([{x,z}]);
     advanceCabin(physics!.cabin,dt);
-    physics!.move('local',motion,m,dt);
-    ({x,y,z,vy,grounded,jumpHeld,interactHeld}=motion);
-    world.setView(x,y,z,yaw,pitch);
-    const foot=y-EYE_HEIGHT;
-    const c=physics!.cabin;
-    const inLift=inside(x,z),landing=atLanding(x,z,foot);
-    cross.classList.toggle('visible',world.hasInteractionTarget(x,y,z)||inLift||landing);
-    if(landing||inLift){
-      const pose=cabinPose(c);
-      interactionHint.textContent=c.duration
-        ?(pose.door>0?(c.elapsed<1.2?'正在关门':'正在开门'):(c.to>c.from?'上行':'下行'))+' · '+floorNames[c.to]
-        :inLift?'选层　1 大堂　2 回廊　3 海景酒廊':haloFloorIndex(foot)===c.from?'请走入轿厢':'E 呼叫电梯';
+    hint.classList.toggle('visible',driving===undefined);
+    if(driving!==undefined){
+      const car=pool.cars[driving];
+      x=car.x;z=car.z;y=groundHeight(x,z)+EYE_HEIGHT;yaw=car.yaw;
+      const d=physics!.cameraDistance(driving,x,z,yaw);
+      world.setView(x+Math.sin(yaw)*d,y+.38*d,z+Math.cos(yaw)*d,yaw,-.29);
+      interactionHint.textContent=(car.speed<0?'R  ':'D  ')+Math.round(Math.abs(car.speed)*3.6)+' km/h　 W/S 加速与倒车　 A/D 转向　 空格刹车　 F 下车';
       interactionHint.classList.add('visible');
-    }else if(Math.hypot(x-28,z+140)<45 && foot<6){
-      interactionHint.textContent='奥瑞利亚酒店 · 南门进入，电梯在大堂右后方';
-      interactionHint.classList.add('visible');
-    }else interactionHint.classList.remove('visible');
+      cross.classList.remove('visible');
+    }else{
+      physics!.move('local',motion,m,dt);
+      ({x,y,z,vy,grounded,jumpHeld,interactHeld}=motion);
+      world.setView(x,y,z,yaw,pitch);
+      const foot=y-EYE_HEIGHT;
+      const c=physics!.cabin;
+      const inLift=inside(x,z),landing=atLanding(x,z,foot);
+      cross.classList.toggle('visible',world.hasInteractionTarget(x,y,z)||inLift||landing);
+      if(closestCar(pool.cars,{x,y,z})){
+        interactionHint.textContent='F　上车驾驶';interactionHint.classList.add('visible');
+      }else if(landing||inLift){
+        const pose=cabinPose(c);
+        interactionHint.textContent=c.duration
+          ?(pose.door>0?(c.elapsed<1.2?'正在关门':'正在开门'):(c.to>c.from?'上行':'下行'))+' · '+floorNames[c.to]
+          :inLift?'选层　1 大堂　2 回廊　3 海景酒廊':haloFloorIndex(foot)===c.from?'请走入轿厢':'E 呼叫电梯';
+        interactionHint.classList.add('visible');
+      }else if(Math.hypot(x-28,z+140)<45 && foot<6){
+        interactionHint.textContent='奥瑞利亚酒店 · 南门进入，电梯在大堂右后方';
+        interactionHint.classList.add('visible');
+      }else interactionHint.classList.remove('visible');
+    }
     heading.textContent=`${['N','NE','E','SE','S','SW','W','NW'][Math.round((((-yaw%(2*Math.PI))+(2*Math.PI))%(2*Math.PI))/(Math.PI/4))%8]} ${String(Math.round(((-yaw%(2*Math.PI))+(2*Math.PI))%(2*Math.PI)*180/Math.PI)).padStart(3,'0')}°`;
     coords.textContent=String(Math.round(x))+' E · '+String(Math.round(z))+' N';
 
@@ -243,7 +272,7 @@ function frame(t:number){
     // Public art-direction cameras never grant gameplay or server authority.
     const showcase=previewParameters.get('showcase');
     const views:Record<string,[number,number,number,number,number]>={
-      avenue:[28,5.32,-67,0,.27],cotta:[524,5.4,-733,.68,.24],
+      motor:[31,5.04,-56,-.79,-.1],avenue:[28,5.32,-67,0,.27],cotta:[524,5.4,-733,.68,.24],
       west:[-377.5,5.43,-558.5,.34,.28],station:[262,5.35,-724,1.48,.2],north:[-305,5.4,-1099,-.68,.19],
       port:[-90,25,-29,-.84,.16],junction:[-217,7,-383,.34,.13],coast:[563,16,89,-.66,.16],
       beach:[-459,7,44,2.28,.04],park:[421,6,-274,.12,.05],skyline:[130,178,-309,.99,-.255],ridge:[70,75,-1700,3.1,-.17],

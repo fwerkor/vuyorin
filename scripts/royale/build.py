@@ -14,7 +14,7 @@ def parts(p):
   if isinstance(a,sh.Polygon) and a.area>.8:yield a
 def ring(p):return np.round(np.array(p.coords)[:-1].flatten(),1).tolist()
 def bake():
- lots=[];atlas=[];count=0;regions={}
+ lots=[]
  for filename,i,p,y,Y,g in buildings():
   p=af.translate(p,DX,DZ)
   if not bounds.covers(p) or hotel.intersects(p) or p.area<6 or Y-y<1.7:continue
@@ -34,34 +34,6 @@ def bake():
   key=int(filename.split('data')[1].split('.')[0])
   if not images:key=-1
   lots.append([key,round(Y-y,1),rings])
-  if key<0:continue
-  count+=1
-  group=regions.setdefault(key,defaultdict(list))
-  for v,f,uv,im in g:
-   if not len(f):continue
-   pts=v[f.flatten()]+[DX,3.49-y,DZ]
-   # Local coordinates at 4 cm precision, preserving the glTF texture origin.
-   coords=np.round(pts*25).astype('<i2')
-   attrs=np.zeros((len(pts),5),dtype='<i2')
-   attrs[:,:3]=coords
-   if im:attrs[:,3:]=np.clip(np.round(uv[f.flatten()]*32000),0,32000).astype('<i2')
-   group[im].append(attrs)
- print('buildings',len(lots),'textured',count,'regions',len(regions),flush=True)
+ print('buildings',len(lots))
  write('parcels.json',lots)
- for key,group in sorted(regions.items()):
-  blob=bytearray();bbox=[]
-  for im,arrays in group.items():
-   a=np.concatenate(arrays)
-   if im:
-    img=Image.open(io.BytesIO(im));img.thumbnail((2048,2048));dest=io.BytesIO()
-    img.save(dest,format='WEBP',quality=88,method=3);im=dest.getvalue()
-   else:im=b''
-   bbox.extend([a[:,:3].min(0),a[:,:3].max(0)])
-   blob+=struct.pack('<II',len(a),len(im))+a.tobytes()+im
-   if len(blob)%2:blob+=b'\0'
-  raw=gzip.compress(blob,compresslevel=4,mtime=0)
-  open(out/(str(key)+'.vyr'),'wb').write(raw)
-  a=np.array(bbox)/25
-  atlas.append([key,*np.round(a.min(0)[[0,2]],1),*np.round(a.max(0)[[0,2]],1)])
- write('regions.json',atlas)
 if __name__=='__main__':bake()

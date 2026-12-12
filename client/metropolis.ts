@@ -1,8 +1,9 @@
 import * as T from 'three';
 import network from '../shared/roads.json';
-import regions from '../shared/regions.json';
+import {design,oriented} from '../shared/architecture';
+import {designs,drawSection,shops} from './facades';
 import {BUILDINGS} from '../shared/city';
-import {CITY_BASE,hash2} from '../shared/world';
+import {CITY_BASE} from '../shared/world';
 
 const loader=new T.TextureLoader();
 const materials=new Map<string,T.MeshStandardMaterial>();
@@ -72,99 +73,112 @@ function streets(scene:T.Scene){
   }
 }
 
-const shellMaterial=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
-shellMaterial.onBeforeCompile=s=>{
-  s.vertexShader='varying vec2 pane;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\npane=uv;');
-  s.fragmentShader='varying vec2 pane;\n'+s.fragmentShader.replace('#include <color_fragment>',`
-    #include <color_fragment>
-    if(pane.y>=0.){
-      vec2 st=fract(pane);
-      float light=fract(sin(dot(floor(pane),vec2(8.5,51.87)))*4562.);
-      if(st.x>.13&&st.x<.87&&st.y>.19&&st.y<.85)
-        diffuseColor.rgb=mix(vec3(.048,.079,.11),vec3(.25,.36,.45),light*.5+st.y*.42);
-      if(st.y<.045)diffuseColor.rgb*=.65;
-    }`);
-};
-function silhouettes(scene:T.Scene){
-  const batches=new Map<number,ShapeBatch>();
+function architecture(scene:T.Scene){
+  const fronts=designs.map(()=>new ShapeBatch()),units=shops.map(()=>new ShapeBatch());
+  const roofs=new ShapeBatch(),stone=new T.Color('#8a857d');
+  const sections=new Map<string,{matrix:T.Matrix4,color:T.Color}[]>();
+  const base=CITY_BASE+.04;
+  const identity=new T.Color('#ffffff');
   for(const b of BUILDINGS){
     if(!b.rings.length)continue;
-    let a=batches.get(b.region);if(!a){a=new ShapeBatch();batches.set(b.region,a);}
-    const tint=new T.Color(['#abaaa2','#d6caba','#b5a08e','#9da9ac','#dfd4bc','#a18f88'][Math.floor(b.seed*6)]);
-    for(const p of b.rings){
-      const bottom=CITY_BASE,top=bottom+b.h;
-      for(let i=0;i<p.length;i+=2){
-        const x=p[i],z=p[i+1],X=p[(i+2)%p.length],Z=p[(i+3)%p.length];
-        const n=Math.max(1,Math.round(Math.hypot(x-X,z-Z)/(2.3+b.seed)));
-        for(const k of [0,2,1,1,2,3])a.triangle(k&1?X:x,k<2?bottom:top,k&1?Z:z,k&1?n:0,k<2?0:b.floors,tint);
+    const style=design(b),[wall,,,height,edge]=designs[style];
+    const tint=new T.Color().setHSL(.05+b.seed*.08,.09+b.seed*.16,.77+b.seed*.22);
+    const key=Math.floor(b.x/220)+','+Math.floor(b.z/220);
+    if(!sections.has(key))sections.set(key,[]);
+    const parts=sections.get(key)!;
+    function box(x:number,y:number,z:number,w:number,h:number,d:number,color:string,yaw=0){
+      const matrix=new T.Matrix4().makeRotationY(yaw).scale(new T.Vector3(w,h,d)).setPosition(x,y,z);
+      parts.push({matrix,color:new T.Color(color)});
+    }
+    const top=base+b.h,plinth=b.h>7?4.15:Math.min(3.85,b.h);
+    const levels=Math.max(1,Math.round((b.h-plinth)/height));
+    let max=0,shop=0;
+    for(const r of b.rings)for(let i=0;i<r.length;i+=2){
+      const len=Math.hypot(r[i]-r[(i+2)%r.length],r[i+1]-r[(i+3)%r.length]);
+      max=Math.max(max,len);
+    }
+    for(const ring of b.rings){
+      const path=oriented(ring);
+      roofs.polygon([ring],top,stone);
+      for(let j=0;j<path.length;j++){
+        const [x,z]=path[j],[X,Z]=path[(j+1)%path.length];
+        const len=Math.hypot(X-x,Z-z);if(len<.005)continue;
+        const angle=Math.atan2(z-Z,X-x),nx=(z-Z)/len,nz=(X-x)/len;
+        const cx=(x+X)/2,cz=(z+Z)/2;
+        function strip(y:number,h:number,projection:number,color:string){
+          box(cx+nx*projection*.4,y,cz+nz*projection*.4,len,h,projection,color,angle);
+        }
+        function face(a:ShapeBatch,lo:number,hi:number,u:number,v:number,color:T.Color,start=0,end=1){
+          if(hi<=lo)return;
+          for(const k of [0,1,2,2,1,3]){
+            const fraction=k&1?end:start;
+            a.triangle(x+(X-x)*fraction,k<2?lo:hi,z+(Z-z)*fraction,k&1?u:0,k<2?0:v,color);
+          }
+        }
+        const bays=Math.max(1,Math.round(len/designs[style][2]));
+        if(len<1.95){
+          face(roofs,base,top,0,0,new T.Color(wall));continue;
+        }
+        const active=len>5.1&&len>=max*.38&&shop<5;
+        if(active){
+          const first=(Math.floor(b.seed*997)+shop++*5)%shops.length;
+          const n=Math.max(1,Math.round(len/10));
+          strip(base+plinth-.04,.23,.53,edge);
+          for(let q=0;q<n;q++){
+            const id=(first+q*7)%shops.length,t=(q+.5)/n;
+            const a=x+(X-x)*t,d=z+(Z-z)*t;
+            face(units[id],base,base+plinth,1,1,identity,q/n,(q+1)/n);
+            if(style!==2&&style!==8&&plinth>3&&id%3!==0){
+              box(a+nx*.59,base+2.98,d+nz*.59,len/n-.35,.16,1.23,shops[id][1],angle);
+              box(a+nx*1.18,base+2.85,d+nz*1.18,len/n-.35,.22,.08,shops[id][1],angle);
+            }
+            if(q>0)box(x+(X-x)*q/n,base+plinth*.5,z+(Z-z)*q/n,.35,plinth,.55,edge,angle);
+          }
+        }else face(fronts[style],base,base+plinth,bays/4,.25,tint);
+        face(fronts[style],base+plinth,top,bays/4,levels/4,tint);
+        if(len<4)continue;
+        strip(top,.37,.54,edge);
+        if(b.h>14)strip(top-.55,.18,.38,wall);
+        if(style===4||style===9||style===0||style===6){
+          for(let k=1;k<levels;k+=style===4?1:3)
+            strip(base+plinth+(b.h-plinth)*k/levels,.19,style===4?1.04:.44,edge);
+        }else if(style!==2||len>12){
+          for(let k=0;k<bays;k+=style===7?1:3){
+            const t=(k+.05)/bays;
+            box(x+(X-x)*t+nx*.12,(top+base+plinth)/2,z+(Z-z)*t+nz*.12,.29,Math.max(.1,b.h-plinth),.42,edge,angle);
+          }
+        }
       }
-      const start=a.uv.length;
-      a.polygon([p],top,tint);
-      for(let i=start+1;i<a.uv.length;i+=2)a.uv[i]=-1;
     }
-  }
-  const proxies=new Map<number,T.Mesh>();
-  for(const [id,b] of batches){
-    const mesh=b.mesh(shellMaterial);mesh.castShadow=id===-1;proxies.set(id,mesh);scene.add(mesh);
-  }
-  return proxies;
-}
-
-async function decode(id:number){
-  const res=await fetch('/royale/'+id+'.vyr');
-  if(!res.ok||!res.body)throw Error('city tile '+id);
-  const bytes=await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-  const v=new DataView(bytes),group=new T.Group();
-  for(let i=0;i<bytes.byteLength;){
-    const count=v.getUint32(i,true),length=v.getUint32(i+4,true);i+=8;
-    const raw=new Int16Array(bytes,i,count*5);i+=count*10;
-    const pos=new Float32Array(count*3),uv=new Float32Array(count*2);
-    for(let j=0;j<count;j++){
-      for(let k=0;k<3;k++)pos[j*3+k]=raw[j*5+k]/25;
-      uv[j*2]=raw[j*5+3]/32000;uv[j*2+1]=raw[j*5+4]/32000;
-    }
-    const g=new T.BufferGeometry();
-    g.setAttribute('position',new T.BufferAttribute(pos,3));g.setAttribute('uv',new T.BufferAttribute(uv,2));
-    g.computeVertexNormals();
-    const mat=new T.MeshStandardMaterial({color:length?'#ffffff':'#bdb8b1',roughness:.73,side:T.DoubleSide});
-    if(length){
-      const bitmap=await createImageBitmap(new Blob([bytes.slice(i,i+length)],{type:'image/webp'}));
-      const tex=new T.Texture(bitmap);tex.flipY=false;tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=4;tex.needsUpdate=true;
-      mat.map=tex;mat.color.setScalar(1.25);
-    }
-    i+=length+(length&1);
-    const mesh=new T.Mesh(g,mat);mesh.receiveShadow=mesh.castShadow=true;group.add(mesh);
-  }
-  return group;
-}
-export class Metropolis{
-  private proxies:Map<number,T.Mesh>;
-  private loaded=new Map<number,T.Group>();
-  private pending=new Set<number>();
-  private retry=new Map<number,number>();
-  private last=0;
-  constructor(private scene:T.Scene){
-    streets(scene);this.proxies=silhouettes(scene);
-  }
-  update(x:number,z:number){
-    const now=performance.now();if(now-this.last<140)return;this.last=now;
-    const list=regions.map(([id,l,n,r,s])=>({id,d:Math.hypot(Math.max(l-x,x-r,0),Math.max(n-z,z-s,0))})).sort((a,b)=>a.d-b.d);
-    const keep=new Set(list.slice(0,14).filter(v=>v.d<560).map(v=>v.id));
-    for(const [id,group] of this.loaded)if(!keep.has(id)){
-      this.scene.remove(group);this.loaded.delete(id);this.proxies.get(id)!.visible=true;
-      for(const obj of group.children){
-        const mesh=obj as T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>;
-        mesh.geometry.dispose();mesh.material.map?.image.close();mesh.material.map?.dispose();mesh.material.dispose();
+    // Roof profiles over the broadest buildings. Keep narrow lots clear.
+    const w=Math.min(b.w,b.d);
+    if(w>12&&b.h>7&&b.rings.length===1){
+      box(b.x,top+1.25,b.z,w*.31,2.5,w*.26,wall);
+      box(b.x,top+2.56,b.z,w*.34,.23,w*.29,edge);
+      if(b.h>80){
+        const tiers=style===7?5:style===2?1:3;
+        for(let t=0;t<tiers;t++){
+          const size=w*(.64-t*.093);
+          box(b.x,top+2.2+t*4.4,b.z,size,4.4,size,wall);
+          box(b.x,top+4.4+t*4.4,b.z,size+.55,.35,size+.55,edge);
+        }
+        if(style===7||style===5)box(b.x,top+tiers*4.4+7,b.z,.59,14,.59,'#c2b5a3');
       }
     }
-    for(const {id,d} of list.slice(0,11)){
-      if(this.pending.size>=3||d>425)break;
-      if(this.loaded.has(id)||this.pending.has(id)||(this.retry.get(id)??0)>now)continue;
-      this.pending.add(id);
-      void decode(id).then(g=>{
-        this.loaded.set(id,g);this.scene.add(g);this.proxies.get(id)!.visible=false;
-      }).catch(e=>{this.retry.set(id,performance.now()+30000);console.warn('Using footprint',id,e);})
-        .finally(()=>this.pending.delete(id));
-    }
+  }
+  const neutral=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.76});
+  const add=(batch:ShapeBatch,m:T.Material)=>{
+    const mesh=batch.mesh(m);mesh.castShadow=true;scene.add(mesh);
+  };
+  add(roofs,neutral);
+  fronts.forEach((a,i)=>add(a,drawSection(i)));
+  units.forEach((a,i)=>add(a,drawSection(i,true)));
+  const cube=new T.BoxGeometry(),mat=new T.MeshStandardMaterial({roughness:.67});
+  for(const items of sections.values()){
+    if(!items.length)continue;
+    const mesh=new T.InstancedMesh(cube,mat,items.length);
+    items.forEach(({matrix,color},i)=>{mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,color);});
+    mesh.castShadow=mesh.receiveShadow=true;scene.add(mesh);
   }
 }
+export function buildCity(scene:T.Scene){streets(scene);architecture(scene);}

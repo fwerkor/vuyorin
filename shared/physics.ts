@@ -32,6 +32,26 @@ export class PhysicsRuntime {
   private remoteActorIds=new Set<string>();
   private scenery=new Map<string,Collider[]>();
   private lastScenerySignature='';
+  private autos:Collider[]=[];
+  carBlocked(id:number,x:number,z:number,yaw:number){
+    return !!this.world.intersectionWithShape({x,y:streetY+.77,z},
+      {x:0,y:Math.sin(yaw/2),z:0,w:Math.cos(yaw/2)},new RAPIER.Cuboid(.925,.73,2.22),
+      undefined,undefined,this.autos[id]);
+  }
+  placeCar(c:{id:number;x:number;z:number;yaw:number}){
+    const col=this.autos[c.id];
+    col.setTranslation({x:c.x,y:streetY+.75,z:c.z});
+    col.setRotation({x:0,y:Math.sin(c.yaw/2),z:0,w:Math.cos(c.yaw/2)});
+  }
+  clearDoor(c:{id:number;x:number;z:number},p:{x:number;z:number;id?:string}){
+    const ray=new RAPIER.Ray({x:c.x,y:streetY+1,z:c.z},{x:p.x-c.x,y:0,z:p.z-c.z});
+    const own=p.id?this.actors.get(p.id)?.collider:undefined;
+    return !this.world.castRay(ray,1,true,undefined,undefined,this.autos[c.id],undefined,col=>col.handle!==own?.handle);
+  }
+  cameraDistance(id:number,x:number,z:number,yaw:number){
+    const hit=this.world.castRay(new RAPIER.Ray({x,y:streetY+1.6,z},{x:Math.sin(yaw),y:.38,z:Math.cos(yaw)}),7,true,undefined,undefined,this.autos[id]);
+    return hit?Math.max(.2,hit.timeOfImpact-.28):7;
+  }
   cabin=idleCabin();
   private constructor(){
     this.world=new RAPIER.World({x:0,y:-physicsGravity,z:0});
@@ -74,7 +94,8 @@ export class PhysicsRuntime {
     for(const f of fixtures){
       const shape=RAPIER.ColliderDesc.cuboid(f.w/2,f.h/2,f.d/2).setTranslation(f.x,streetY+f.h/2,f.z);
       shape.setRotation({x:0,y:Math.sin(f.yaw/2),z:0,w:Math.cos(f.yaw/2)});
-      this.world.createCollider(shape);
+      const col=this.world.createCollider(shape);
+      if(f.kind==="auto")this.autos.push(col);
     }
     this.world.step();
   }

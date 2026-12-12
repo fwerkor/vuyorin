@@ -37,11 +37,12 @@ MIT for original code in this repository. **The external 几猫 HTML and its ass
 ### Port Royale
 
 The 3.936 km square world contains a 2,176 × 1,300 m urban terrace.
-The city uses adapted Tokyo Shinjuku building meshes, textures and road
+The city uses adapted Tokyo Shinjuku building footprints, heights and road
 geometry from MLIT Project PLATEAU. The coastline, hotel grounds and
 coastal arterial are fictional. See [data credits](client/public/royale/credits.html)
-and [asset pipeline](docs/world-streaming.md). Parked cars and the observation
-wheel are scenery. Only the hotel has accessible interiors.
+and [asset pipeline](docs/world-streaming.md). Press F near a parked car to enter. W/S accelerates or reverses,
+A/D steers, Space brakes and F exits once stationary. Two vehicles are
+parked behind the plaza spawn. The observation wheel is scenery. Only the hotel has accessible interiors.
 
 Move with WASD, sprint with Shift and jump with Space. M opens a north-up
 district chart. Keys 1–9 select a destination. The arrow gives a direct

@@ -1,6 +1,6 @@
 import {makeResort} from './resort';
 import {Seafront} from './coast';
-import {Metropolis} from './metropolis';
+import {buildCity} from './metropolis';
 import {HDRLoader} from 'three/addons/loaders/HDRLoader.js';
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
@@ -52,7 +52,6 @@ export class GameWorld {
   private water: THREE.Mesh;
   private waterTime: { value: number };
   private shore:Seafront;
-  private metro:Metropolis;
   private sky: Sky;
   private streamer: WorldStreamer;
   private avatars = new Map<string, Avatar>();
@@ -151,7 +150,7 @@ export class GameWorld {
     const water = new THREE.Mesh(new THREE.PlaneGeometry(4200,4200), waterMaterial);
     water.rotation.x = -Math.PI / 2; water.position.y = SEA_LEVEL + .025;
     water.frustumCulled = false; this.scene.add(water); this.water = water;
-    this.metro=new Metropolis(this.scene);
+    buildCity(this.scene);
     this.scene.add(makeResort(this.waterTime));
     new HDRLoader().load('/royale/kloofendal_48d_partly_cloudy_puresky-hdri.hdr',env=>{
       env.mapping=THREE.EquirectangularReflectionMapping;
@@ -218,7 +217,6 @@ export class GameWorld {
     this.shore.update(this.elapsed);
     this.elapsed+=dt; this.waterTime.value=this.elapsed;
     const x=this.camera.position.x,z=this.camera.position.z;
-    this.metro.update(x,z);
     this.streamer.update(x,z,performance.now());
     // Keep the shadow camera fixed between refreshes to avoid sliding shadows.
     const loaded=this.streamer.stats().loaded;
