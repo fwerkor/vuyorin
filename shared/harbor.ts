@@ -24,7 +24,7 @@ add('quay-guard-south','steel',27,2.5,52,85,4,.8);
 add('warehouse','dark',-14,7.2,17,18,7,14);
 add('warehouse-roof','orange',-14,11.2,17,17,1.4,14);
 for(let i=0;i<8;i++){
-  const x=-5+i*9.2,z=23+(i%3)*8.6;
+  const x=i===2?8:-5+i*9.2,z=23+(i%3)*8.6;
   const mat:PortMaterial = i%3===1?'orange':i%2?'dark':'steel';
   add('container-'+i,mat,x,4.75,z,7.3,2.5,3);
   add('container-base-'+i,'dark',x,3.51,z,7.35,.08,3.1);

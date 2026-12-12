@@ -62,6 +62,16 @@ test('one role per account, replacement, safe spawn and outfit replication over 
     const snapshot=await waitFor(second,m=>m.type==='snapshot'&&m.online===2&&
       m.players.some(p=>p.name==='bob'&&p.appearance.body==='neon'));
     assert.equal(snapshot.type,'snapshot');
+    const crowd=[second,third];
+    for(let i=2;i<10;i++)crowd.push(await connect('dock-'+i));
+    second.socket.send(JSON.stringify({type:'pulse',yaw:0,pitch:-.035}));
+    const updates=await Promise.all(crowd.map(c=>waitFor(c,m=>m.type==='dock'&&m.change.length>0)));
+    for(const update of updates){
+      assert.deepEqual(update,updates[0]);
+      assert.ok(update.type==='dock'&&update.broken.length===5);
+    }
+    const late=await connect('late');
+    await waitFor(late,m=>m.type==='dock'&&m.broken.length===5&&m.change.length===0);
   }finally{
     for(const socket of sockets)socket.terminate();
     await new Promise<void>(resolve=>wss.close(()=>resolve()));

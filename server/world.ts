@@ -1,3 +1,4 @@
+import {fracture,clearToRestore,COOLDOWN,RESTORE} from '../shared/dock.js';
 import WebSocket, { WebSocketServer } from 'ws';
 import type { Server as HTTPServer, IncomingMessage } from 'node:http';
 import { randomUUID } from 'node:crypto';
@@ -37,6 +38,12 @@ function integrate(a: Actor, dt: number, physics: PhysicsRuntime) {
 export function attachMultiplayer(server: HTTPServer, physics: PhysicsRuntime,
   authenticate: (req:IncomingMessage)=>User|null=userFromRequest): WebSocketServer {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 8192, perMessageDeflate: false });
+  const broken=new Set<number>();
+  let restoreAt=0;
+  function publish(change:number[]){
+    physics.syncDock(broken);
+    for(const a of actors.values())send(a.socket,{type:'dock',broken:[...broken],change});
+  }
   const activeByUser=new Map<string,string>();
   server.on('upgrade', (req: IncomingMessage, socket, head) => {
     const user = authenticate(req);
@@ -73,10 +80,23 @@ export function attachMultiplayer(server: HTTPServer, physics: PhysicsRuntime,
     activeByUser.set(user.id,id);
     physics.setActorPosition(id,actor.state);
     send(socket, { type: 'welcome', id, tickRate: 1000 / TICK_MS, players: [...actors.values()].map(p => p.state) });
+    send(socket,{type:'dock',broken:[...broken],change:[]});
+    let nextPulse=0;
     socket.on('message', data => {
       let msg: ClientMessage;
       try { msg = JSON.parse(data.toString()) as ClientMessage; } catch { socket.close(1003, 'invalid message'); return; }
-      if (validInput(msg)) {
+      if(actors.get(id)!==actor)return;
+      if(msg?.type==='pulse' && Number.isFinite(msg.yaw) && Math.abs(msg.yaw)<=Math.PI*2
+          && Number.isFinite(msg.pitch) && Math.abs(msg.pitch)<=1.46){
+        const now=Date.now();
+        if(now<nextPulse || actor.lift)return;
+        nextPulse=now+COOLDOWN;
+        const ids=fracture(physics.dockTarget(actor.state,msg.yaw,msg.pitch),broken);
+        if(ids.length){
+          restoreAt=now+RESTORE;
+          publish(ids);
+        }
+      }else if (validInput(msg)) {
         if (msg.seq <= actor.lastSeq) return;
         actor.lastSeq = msg.seq;
         actor.input = msg;
@@ -97,6 +117,10 @@ export function attachMultiplayer(server: HTTPServer, physics: PhysicsRuntime,
   let tick = 0;
   const timer = setInterval(() => {
     tick++;
+    if(broken.size && Date.now()>=restoreAt && clearToRestore([...actors.values()].map(a=>a.state))){
+      broken.clear();
+      publish([]);
+    }
     physics.updateScenery([...actors.values()].map(a=>a.state));
     for (const actor of actors.values()) integrate(actor, TICK_MS / 1000, physics);
     physics.world.step();

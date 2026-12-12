@@ -18,8 +18,9 @@ export interface ClientInput {
   jump: boolean;
   interact?: boolean;
 }
-export type ClientMessage = ClientInput | { type: 'ping'; sent: number } | { type:'appearance'; appearance:Appearance };
+export type ClientMessage = {type:"pulse";yaw:number;pitch:number} | ClientInput | { type: 'ping'; sent: number } | { type:'appearance'; appearance:Appearance };
 export type ServerMessage =
+  | {type:"dock"; broken:number[]; change:number[]}
   | { type: 'welcome'; id: string; tickRate: number; players: PlayerState[] }
   | { type: 'snapshot'; players: PlayerState[]; ack: number; time: number; online: number }
   | { type: 'presence'; online: number }

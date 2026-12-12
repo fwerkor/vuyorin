@@ -1,3 +1,4 @@
+import {panels} from './dock.js';
 type RapierModule = typeof import('@dimforge/rapier3d-compat').default;
 let RAPIER: RapierModule;
 import type { ClientInput } from './protocol.js';
@@ -32,6 +33,27 @@ export class PhysicsRuntime {
   private remoteActorIds=new Set<string>();
   private scenery=new Map<string,Collider[]>();
   private lastScenerySignature='';
+  private dock=new Map<number,Collider>();
+  syncDock(broken:Set<number>){
+    panels.forEach((p,i)=>{
+      const c=this.dock.get(i);
+      if(c && broken.has(i)){
+        this.world.removeCollider(c,false);
+        this.dock.delete(i);
+      }else if(!c && !broken.has(i)){
+        this.dock.set(i,this.addBox(p.x,p.y,p.z,p.w,p.h,p.d));
+      }
+    });
+    this.world.step();
+  }
+  dockTarget(origin:{x:number;y:number;z:number},yaw:number,pitch:number){
+    const c=Math.cos(pitch);
+    const ray=new RAPIER.Ray(origin,{x:-Math.sin(yaw)*c,y:Math.sin(pitch),z:-Math.cos(yaw)*c});
+    const hit=this.world.castRay(ray,20,true,undefined,undefined,undefined,undefined,
+      collider=>collider.shapeType()!==RAPIER.ShapeType.Capsule);
+    if(hit)for(const [id,p] of this.dock)if(p.handle===hit.collider.handle)return id;
+    return -1;
+  }
   private constructor(){
     this.world=new RAPIER.World({x:0,y:-physicsGravity,z:0});
     this.controller=this.world.createCharacterController(.015);
@@ -80,7 +102,7 @@ export class PhysicsRuntime {
     for(const p of CITY_PROPS){
       if(p.solid)this.addBox(p.x,p.y,p.z,p.w,p.h,p.d);
     }
-    this.world.step();
+    this.syncDock(new Set());
   }
   static async create():Promise<PhysicsRuntime>{
     if(!RAPIER){
