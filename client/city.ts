@@ -1,17 +1,17 @@
 import * as THREE from 'three';
 import { BUILDINGS, CITY_GRID, buildingsForChunk, type Building } from '../shared/city';
 import { CHUNK_SIZE, CITY_BASE, hash2 } from '../shared/world';
-import { attachCityPrefab, cityPrefabVariant } from './city-prefabs';
 import { cityPropsForChunk } from '../shared/city-furniture';
-import { landmarkFor } from '../shared/landmarks';
-import { makeLandmark, makeSkybridges } from './landmark-architecture';
+import {architecture,paving} from './landmark-architecture';
+import {avenue} from './avenue';
+import {WEST,EAST,NORTH,SOUTH,park} from '../shared/atlas';
 
 const cube = new THREE.BoxGeometry(1,1,1);
 const surface = (color:string,roughness=.8,metalness=.05,emissive?:string) =>
   new THREE.MeshStandardMaterial({color,roughness,metalness,emissive:emissive||'#000000',
     emissiveIntensity:emissive ? .8 : 0});
 const M = {
-  road:surface('#192630',.35,.2), sidewalk:surface('#777c78',.87), grout:surface('#374147',.88),
+  road:paving(true), sidewalk:paving(false), grout:surface('#374147',.88),
   glass:surface('#2e4b60',.19,.68), lit:surface('#f4bc79',.25,.1,'#d89250'),
   blue:surface('#8cb5c3',.3,.34,'#214d69'), concrete:surface('#77818a',.8),
   brick:surface('#7b5045',.85), pale:surface('#afb0a5',.73), stone:surface('#4d565c',.79),
@@ -46,63 +46,11 @@ class BoxBatch {
     }
   }
 }
-function facade(batch:BoxBatch,b:Building,detail:number){
-  const {x,z,w,d,h,floors}=b,base=CITY_BASE;
-  const body:MatKey = (['glass','brick','concrete','pale'] as MatKey[])[b.style];
-  batch.add(body,x,base+h/2,z,w,h,d);
-  batch.add('metal',x,base+h+.14,z,w+.55,.28,d+.55);
-  const trim:MatKey=b.style===1?'copper':'stone';
-  if(detail===2){
-    if(b.style===0){
-      for(let iy=3;iy<floors;iy+=5)
-        batch.add('blue',x,base+iy*3.45,z+d/2+.045,w-2,2.7,.08);
-    }
-    return;
-  }
-  const step=detail===0?3.3:6.8;
-  const floorSkip=detail===0?1:2;
-  const windowWidth=detail===0?1.8:3.7;
-  for(let fi=1;fi<floors;fi+=floorSkip){
-    const y=base+fi*3.45+1.45;
-    for(let col=-w/2+2.4;col<w/2-1.3;col+=step){
-      const lit=hash2((x+col)*.28,(z+fi)*.46);
-      const glass:MatKey=lit>.72?'lit':lit>.45?'blue':'glass';
-      batch.add(glass,x+col,y,z+d/2+.085,windowWidth,2.1*floorSkip,.10);
-      batch.add(glass,x+col,y,z-d/2-.085,windowWidth,2.1*floorSkip,.10);
-    }
-    for(let col=-d/2+2.4;col<d/2-1.3;col+=step){
-      const glass:MatKey=hash2((z+col)*.31,fi+x)>.78?'lit':'glass';
-      batch.add(glass,x+w/2+.085,y,z+col,.10,2.1*floorSkip,windowWidth);
-      batch.add(glass,x-w/2-.085,y,z+col,.10,2.1*floorSkip,windowWidth);
-    }
-    if(detail===0 && fi%3===0){
-      batch.add(trim,x,base+fi*3.45+.1,z+d/2+.18,w+.3,.15,.25);
-      batch.add(trim,x,base+fi*3.45+.1,z-d/2-.18,w+.3,.15,.25);
-    }
-  }
-  if(detail!==0)return;
-  // Building entrances, ground-floor retail, cornices and HVAC details.
-  batch.add('metal',x,base+2,z+d/2+.13,w-2,3.3,.18);
-  const shops=Math.max(2,Math.floor((w-2)/5));
-  for(let i=0;i<shops;i++){
-    const sx=x-w/2+2.5+i*(w-4)/shops;
-    batch.add(i%3?'glass':'lit',sx,base+1.85,z+d/2+.25,3.4,2.8,.11);
-    batch.add('copper',sx,base+3.5,z+d/2+.4,4.2,.38,.72);
-  }
-  for(let i=0;i<3;i++){
-    const px=x+(hash2(x+i*3,z)-.5)*w*.62,pz=z+(hash2(x,z+i*7)-.5)*d*.62;
-    batch.add('metal',px,base+h+.6,pz,2+hash2(i,x)*3,1.15,2.2);
-  }
-  if(b.style===0 && h>50){
-    batch.add('warm',x,base+h+.9,z,.24,1.7,.24);
-    batch.add('metal',x,base+h+3.1,z,.08,4,.08);
-  }
-}
 function streets(batch:BoxBatch,cx:number,cz:number,lod:number){
   const x=cx*CHUNK_SIZE,z=cz*CHUNK_SIZE,half=CHUNK_SIZE/2;
-  if(Math.abs(x)>390||z<-620||z>20)return;
-  const x0=Math.max(-336,x-half),x1=Math.min(336,x+half);
-  const z0=Math.max(-565,z-half),z1=Math.min(-48,z+half);
+
+  const x0=Math.max(WEST,x-half),x1=Math.min(EAST,x+half);
+  const z0=Math.max(NORTH,z-half),z1=Math.min(SOUTH,z+half);
   if(x1<=x0||z1<=z0)return;
   batch.add('sidewalk',(x0+x1)/2,CITY_BASE+.025,(z0+z1)/2,x1-x0,.12,z1-z0);
   const vx=Math.ceil((x0-7)/CITY_GRID),ux=Math.floor((x1+7)/CITY_GRID);
@@ -122,7 +70,7 @@ function streets(batch:BoxBatch,cx:number,cz:number,lod:number){
   for(let n=vz;n<=uz;n++){
     const gz=n*CITY_GRID;
     const low=Math.max(z0,gz-6.8),high=Math.min(z1,gz+6.8);
-    if(high>low)batch.add('road',(x0+x1)/2,CITY_BASE+.14,(low+high)/2,x1-x0,.08,high-low);
+    if(high>low)batch.add('road',(x0+x1)/2,CITY_BASE+.143,(low+high)/2,x1-x0,.08,high-low);
     if(lod===0 && gz>=z0&&gz<=z1){
       for(let k=Math.ceil(x0/13);k<Math.floor(x1/13);k++){
         const mx=k*13+3.3;
@@ -154,19 +102,22 @@ export function makeCityChunk(cx:number,cz:number,lod:number):THREE.Group{
   const group=new THREE.Group();
   const batch=new BoxBatch();
   streets(batch,cx,cz,lod);
-  for(const b of buildingsForChunk(cx,cz)){
-    batch.add('sidewalk',b.x,CITY_BASE+.09,b.z,CITY_GRID-14,.12,CITY_GRID-14);
-    if(!landmarkFor(b) && !cityPrefabVariant(b,lod))facade(batch,b,lod);
-  }
-  if(lod===0)furniture(batch,cx,cz);
-  batch.finish(group);
-  for(const building of buildingsForChunk(cx,cz)){
-    if(landmarkFor(building)) group.add(makeLandmark(building,lod));
-    else {
-      const variant=cityPrefabVariant(building,lod);
-      if(variant)attachCityPrefab(group,building,variant);
+  const lots=buildingsForChunk(cx,cz);
+  for(let i=-16;i<16;i++)for(let j=-15;j<0;j++){
+    const x=i*56+28,z=j*56+28;
+    if(Math.round(x/96)!==cx||Math.round(z/96)!==cz)continue;
+    if(x===28&&z===-140)continue;
+    batch.add(park(x,z)?'garden':'sidewalk',x,CITY_BASE+.145,z,42.36,.16,42.36);
+    if(!lod){
+      for(const sign of [-1,1]){
+        batch.add('paint',x+sign*21.65,CITY_BASE+.194,z,.11,.01,34);
+        batch.add('paint',x,CITY_BASE+.194,z+sign*21.65,34,.01,.11);
+      }
     }
   }
-  group.add(makeSkybridges(cx,cz,lod));
+  if(!lod)furniture(batch,cx,cz);
+  batch.finish(group);
+  architecture(group,lots,lod);
+  avenue(group,cx,cz,lod);
   return group;
 }

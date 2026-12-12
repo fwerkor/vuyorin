@@ -1,366 +1,204 @@
-import * as THREE from 'three';
-import type { Building } from '../shared/city';
-import { isHalo } from '../shared/halo';
-import { makeHaloExchange } from './halo-interior';
-import {
-  bridgesForChunk, landmarkFor, landmarkSolids,
-  type ArchitecturalSolid, type LandmarkSpec
-} from '../shared/landmarks';
-import { CITY_BASE, hash2 } from '../shared/world';
+import * as T from 'three';
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+import {CITY_BASE,hash2} from '../shared/world';
+import type {Building} from '../shared/city';
+import {landmarkFor,landmarkSolids} from '../shared/landmarks';
+import {isHalo} from '../shared/halo';
+import {makeHaloExchange} from './halo-interior';
+import {district} from '../shared/atlas';
 
-const cube=new THREE.BoxGeometry(1,1,1);
-const roundGeometry=new THREE.CylinderGeometry(1,1,1,20,1);
-const hexGeometry=new THREE.CylinderGeometry(1,1,1,6,1);
-const shrubGeometry=new THREE.IcosahedronGeometry(1,1);
-const textureLoader=new THREE.TextureLoader();
-const materialCache=new Map<string,THREE.Material>();
-
-function facadeGeometry(shape:ArchitecturalSolid):THREE.BufferGeometry{
-  // UV scale is in metres, not parcel count: 90-m towers have actual
-  // storey-sized windows rather than one giant stretched facade texture.
-  const geometry=(shape.kind==='box'?cube:
-    shape.kind==='hex'?hexGeometry:roundGeometry).clone();
-  const uv=geometry.getAttribute('uv');
-  if(shape.kind==='box'){
-    const faces:[[number,number],[number,number],[number,number],[number,number],[number,number],[number,number]]=[
-      [shape.d,shape.h],[shape.d,shape.h],
-      [shape.w,shape.d],[shape.w,shape.d],
-      [shape.w,shape.h],[shape.w,shape.h]
-    ];
-    for(let side=0;side<6;side++){
-      const [metersU,metersV]=faces[side];
-      for(let vertex=0;vertex<4;vertex++){
-        const i=side*4+vertex;
-        uv.setXY(i,uv.getX(i)*metersU/48,uv.getY(i)*metersV/42);
-      }
+export function texture(draw:(c:CanvasRenderingContext2D)=>void,size=1024){
+  const canvas=document.createElement('canvas');canvas.width=canvas.height=size;
+  draw(canvas.getContext('2d')!);
+  const tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;
+  tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=4;return tex;
+}
+export function paving(road:boolean){
+  const map=texture(c=>{
+    c.fillStyle=road?'#45474a':'#bcb5a6';c.fillRect(0,0,1024,1024);
+    for(let i=0;i<125000;i++){
+      c.fillStyle=i%2?'#10101828':'#fffadb22';
+      c.fillRect(hash2(i,22)*1024,hash2(55,i)*1024,3,2);
     }
-  }else{
-    const count=uv.count;
-    const circumference=Math.PI*shape.w;
-    for(let i=0;i<count;i++){
-      uv.setXY(i,uv.getX(i)*circumference/48,
-        uv.getY(i)*shape.h/42);
+    if(!road)for(let i=0;i<1024;i+=128){
+      c.fillStyle='#46403884';c.fillRect(i,0,2,1024);c.fillRect(0,i,1024,2);
+      c.fillStyle='#ffffff5a';c.fillRect(i+2,0,1,1024);c.fillRect(0,i+2,1024,1);
     }
-  }
-  uv.needsUpdate=true;
-  return geometry;
-}
-function loadTexture(name:string,srgb:boolean):THREE.Texture{
-  const result=textureLoader.load('/assets/architecture/'+name+'.png');
-  if(srgb)result.colorSpace=THREE.SRGBColorSpace;
-  result.anisotropy=4;
-  result.wrapS=THREE.RepeatWrapping;
-  result.wrapT=THREE.RepeatWrapping;
-  return result;
-}
-function material(kind:'glass'|'metal'|'stone'|'copper', spec:LandmarkSpec):THREE.Material {
-  const key=kind+':'+spec.accent;
-  const cached=materialCache.get(key);
-  if(cached)return cached;
-  let result:THREE.MeshStandardMaterial;
-  if(kind==='glass'){
-    const palette=spec.accent==='lime'?'cyan':spec.accent;
-    result=new THREE.MeshStandardMaterial({
-      map:loadTexture(palette+'_albedo',true),
-      emissiveMap:loadTexture(palette+'_emissive',false),
-      emissive:spec.accent==='magenta'?'#e6a5dd':'#ffe4c9',
-      emissiveIntensity:.66,roughness:.27,metalness:.57
-    });
-  }else{
-    const file=kind==='metal'?'titanium':kind==='copper'?'oxidized':'basalt';
-    result=new THREE.MeshStandardMaterial({
-      map:loadTexture(file+'_albedo',true),
-      roughness:kind==='stone'?.81:.48,metalness:kind==='stone'?.11:.62
-    });
-  }
-  materialCache.set(key,result);
-  return result;
-}
-type DetailMaterial='strut'|'shadow'|'foliage'|'cyan'|'magenta'|'amber'|'lime';
-const detailMaterials: Record<DetailMaterial,THREE.MeshStandardMaterial>={
-  strut:new THREE.MeshStandardMaterial({color:'#71868c',roughness:.42,metalness:.72}),
-  shadow:new THREE.MeshStandardMaterial({color:'#152933',roughness:.35,metalness:.62}),
-  foliage:new THREE.MeshStandardMaterial({color:'#4b7058',roughness:.96}),
-  cyan:new THREE.MeshStandardMaterial({color:'#5fe8ff',emissive:'#18d7fa',emissiveIntensity:2.2,metalness:.18,roughness:.31}),
-  magenta:new THREE.MeshStandardMaterial({color:'#ff72cd',emissive:'#ff36bb',emissiveIntensity:2,metalness:.22,roughness:.31}),
-  amber:new THREE.MeshStandardMaterial({color:'#ffcb88',emissive:'#ff9e30',emissiveIntensity:2.4,metalness:.2,roughness:.36}),
-  lime:new THREE.MeshStandardMaterial({color:'#a9ff9b',emissive:'#36b95a',emissiveIntensity:1.4,roughness:.75})
-};
-interface BoxMark {x:number;y:number;z:number;w:number;h:number;d:number;ry?:number}
-class InstanceBatch {
-  private collections=new Map<DetailMaterial,BoxMark[]>();
-  add(key:DetailMaterial,x:number,y:number,z:number,w:number,h:number,d:number,ry=0) {
-    let list=this.collections.get(key);
-    if(!list){list=[];this.collections.set(key,list);}
-    list.push({x,y,z,w,h,d,ry});
-  }
-  build(parent:THREE.Group){
-    const dummy=new THREE.Object3D();
-    for(const [key,list] of this.collections){
-      if(!list.length)continue;
-      const mesh=new THREE.InstancedMesh(cube,detailMaterials[key],list.length);
-      mesh.castShadow=key==='strut'||key==='shadow';
-      mesh.receiveShadow=true;
-      list.forEach((p,i)=>{
-        dummy.position.set(p.x,p.y,p.z);
-        dummy.rotation.set(0,p.ry||0,0);
-        dummy.scale.set(p.w,p.h,p.d);
-        dummy.updateMatrix();
-        mesh.setMatrixAt(i,dummy.matrix);
-      });
-      mesh.instanceMatrix.needsUpdate=true;
-      mesh.computeBoundingSphere();
-      parent.add(mesh);
-    }
-  }
-}
-function own(parent:THREE.Group,mesh:THREE.Mesh):THREE.Mesh {
-  mesh.userData.ownedGeometry=true;
-  parent.add(mesh);
-  return mesh;
-}
-function boxStripes(batch:InstanceBatch,solid:ArchitecturalSolid,accent:DetailMaterial,lod:number) {
-  if(solid.kind!=='box'||solid.h<5)return;
-  const {x,y,z,w,d,h}=solid;
-  const y0=y-h/2,top=y+h/2;
-  const inset=.23;
-  for(const side of [-1,1]){
-    for(const sx of [-1,1]){
-      batch.add('strut',x+sx*(w/2-inset),y,z+side*(d/2-inset),.27,h,.32);
-    }
-    if(lod===0)batch.add(accent,x+side*(w/2-.7),y,z+side*(d/2-.31),.20,h-.8,.16);
-  }
-  const spacing=lod===0?4.8:lod===1?9.6:18;
-  const count=Math.floor(h/spacing);
-  for(let floor=1;floor<=count;floor++){
-    const yi=y0+floor*spacing;
-    if(yi>top-.6)break;
-    batch.add('strut',x,yi,z+d/2+.03,w,.16,.18);
-    batch.add('strut',x,yi,z-d/2-.03,w,.16,.18);
-    if(floor%3===0){
-      batch.add(accent,x,yi+.16,z+d/2+.14,w-.6,.12,.12);
-    }
-  }
-  if(lod===0 && h>10){
-    const cols=Math.max(2,Math.floor((w-2)/4.7));
-    for(let i=0;i<cols;i++){
-      const xi=x-w/2+1.8+i*(w-3.6)/cols;
-      batch.add('shadow',xi,y0+2.4,z+d/2+.035,.24,3,.16);
-      if(i%2===0)batch.add(accent,xi,y0+4.1,z+d/2+.22,2,.12,.12);
-    }
-  }
-}
-function cylinderRings(parent:THREE.Group,solid:ArchitecturalSolid,accent:DetailMaterial,lod:number) {
-  const rings=lod===0?Math.max(2,Math.ceil(solid.h/12)):1;
-  const radius=solid.w/2+.17;
-  for(let j=0;j<=rings;j++){
-    const y=solid.y-solid.h/2+solid.h*j/Math.max(1,rings);
-    const geo=new THREE.TorusGeometry(radius,.15,6,solid.kind==='hex'?6:28);
-    const ring=own(parent,new THREE.Mesh(geo,j%2===0?detailMaterials[accent]:detailMaterials.strut));
-    ring.position.set(solid.x,y,solid.z);
-    ring.rotation.x=Math.PI/2;
-    if(solid.kind==='hex')ring.rotation.z=Math.PI/6;
-  }
-}
-function brace(group:THREE.Group,from:THREE.Vector3,to:THREE.Vector3,thickness:number,mat:THREE.Material){
-  const direction=new THREE.Vector3().subVectors(to,from);
-  const mesh=new THREE.Mesh(cube,mat);
-  mesh.position.copy(from).add(to).multiplyScalar(.5);
-  mesh.scale.set(thickness,direction.length(),thickness);
-  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),direction.normalize());
-  mesh.castShadow=true;mesh.receiveShadow=true;
-  group.add(mesh);
-}
-function addTube(group:THREE.Group,points:THREE.Vector3[],radius:number,mat:THREE.Material){
-  const geo=new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points),Math.max(10,points.length*3),radius,6,false);
-  const mesh=own(group,new THREE.Mesh(geo,mat));
-  mesh.castShadow=false;mesh.receiveShadow=false;
-}
-function twist(group:THREE.Group,b:Building,accent:DetailMaterial,lod:number){
-  if(lod===2)return;
-  const towers=lod===0?3:1;
-  const radius=Math.min(b.w,b.d)*.365;
-  for(let lane=0;lane<towers;lane++){
-    const points:THREE.Vector3[]=[];
-    const steps=22;
-    for(let i=0;i<=steps;i++){
-      const t=i/steps,phase=t*Math.PI*3.5+(lane/towers)*2*Math.PI;
-      points.push(new THREE.Vector3(
-        b.x+Math.cos(phase)*radius,CITY_BASE+7+t*(b.h-7),
-        b.z+Math.sin(phase)*radius
-      ));
-      points[points.length-1].y=CITY_BASE+7+t*(b.h-7);
-    }
-    addTube(group,points,.18,lane===0?detailMaterials[accent]:detailMaterials.strut);
-  }
-}
-function addSign(group:THREE.Group,text:string,accent:DetailMaterial,x:number,y:number,z:number,w:number,front=true){
-  const canvas=document.createElement('canvas');
-  canvas.width=1024;canvas.height=220;
-  const ctx=canvas.getContext('2d');
-  if(!ctx)return;
-  const rgb:Record<DetailMaterial,string>={
-    cyan:'#65eaff',magenta:'#ff6bd0',amber:'#ffbd62',lime:'#b5ff9e',
-    strut:'#9fb7bb',shadow:'#63737d',foliage:'#a6da9c'
+  });
+  const m=new T.MeshStandardMaterial({map,roughness:road?.63:.84});
+  m.onBeforeCompile=s=>{
+    s.vertexShader=s.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\n vMapUv=(instanceMatrix*vec4(position,1.)).xz/8.;');
   };
-  ctx.fillStyle='#08121ad9';ctx.fillRect(0,0,1024,220);
-  ctx.strokeStyle=rgb[accent];ctx.lineWidth=10;ctx.strokeRect(7,7,1010,206);
-  ctx.fillStyle=rgb[accent];
-  ctx.shadowColor=rgb[accent];ctx.shadowBlur=20;
-  ctx.textAlign='center';ctx.textBaseline='middle';
-  ctx.font='bold 94px Arial, sans-serif';
-  ctx.fillText(text,512,111,930);
-  const tex=new THREE.CanvasTexture(canvas);tex.colorSpace=THREE.SRGBColorSpace;
-  const geo=new THREE.PlaneGeometry(w,2.8);
-  const mat=new THREE.MeshBasicMaterial({map:tex,transparent:true,side:THREE.DoubleSide,depthWrite:false});
-  const sign=own(group,new THREE.Mesh(geo,mat));
-  sign.userData.ownedMaterial=true;
-  sign.position.set(x,y,z);
-  if(!front)sign.rotation.y=Math.PI;
+  return m;
 }
-function finishDetails(group:THREE.Group,b:Building,spec:LandmarkSpec,lod:number,batch:InstanceBatch) {
-  const accent=spec.accent;
-  const top=CITY_BASE+b.h;
-  const minDim=Math.min(b.w,b.d);
-  if(lod<=1){
-    // Roof mechanical decks, communication arrays and lit skyline markers.
-    batch.add('shadow',b.x,top+.55,b.z,Math.min(8,b.w*.22),1.1,Math.min(6,b.d*.18));
-    if(b.h>32){
-      batch.add('strut',b.x,top+3.2,b.z,.4,6.4,.4);
-      batch.add(accent,b.x,top+6.6,b.z,.38,.6,.38);
+export const walls=['#3f6473','#ad6952','#d4c9b1','#edddba','#b7c5c7','#415161'].map((color,k)=>{
+  const map=texture(c=>{
+    c.fillStyle=color;c.fillRect(0,0,1024,1024);
+    if(k===1)for(let i=0;i<128;i++){
+      c.fillStyle='#f4dfc830';c.fillRect(0,i*8,1024,1);
+      for(let j=0;j<48;j++)c.fillRect(j*24+(i%2)*12,i*8,1,8);
     }
-    for(const side of [-1,1]){
-      batch.add('strut',b.x+side*b.w*.26,CITY_BASE+3.8,b.z+b.d*.40,
-        .55,7.6,.5);
-      batch.add(accent,b.x+side*b.w*.26,CITY_BASE+7.9,b.z+b.d*.40,
-        .55,.32,.55);
-    }
-  }
-  if(spec.form==='helix')twist(group,b,accent,lod);
-  if(spec.form==='observatory'||spec.form==='crescent'){
-    // Observatory toroidal crowns give a striking silhouette from the harbor.
-    const radius=minDim*(spec.form==='observatory'?.41:.34);
-    for(let i=0;i<(lod===2?1:3);i++){
-      const ring=own(group,new THREE.Mesh(
-        new THREE.TorusGeometry(radius+(i===1?1.2:0),.32,8,40),
-        i===1?detailMaterials.strut:detailMaterials[accent]));
-      ring.rotation.x=Math.PI/2;
-      ring.position.set(b.x,top-1-i*3.2,b.z);
-    }
-  }
-  if(spec.form==='portal'||spec.form==='transit'||spec.form==='suspended'){
-    if(lod<2){
-      const curve:THREE.Vector3[]=[];
-      for(let i=0;i<=13;i++){
-        const t=i/13;
-        curve.push(new THREE.Vector3(b.x+(t-.5)*b.w*.76,
-          CITY_BASE+b.h*(.75+.17*Math.sin(t*Math.PI)),
-          b.z+b.d*.27));
+    for(let i=0;i<4;i++)for(let j=0;j<4;j++){
+      const r=hash2(i+16*k,j+22);
+      c.save();c.translate(i*256,j*256);
+      const a=k===0||k===5?6:k===4?19:46,top=k===0?9:29,w=256-a*2,h=228-top;
+      c.fillStyle='#32251f77';c.fillRect(a-5,top-4,w+11,h+15);
+      const g=c.createLinearGradient(0,top,0,228);
+      g.addColorStop(0,r>.88?'#ffdb96':r>.4?'#7291a0':'#4b6b7a');
+      g.addColorStop(.6,r>.88?'#ba8961':'#344e61');g.addColorStop(1,'#1a2a36');
+      c.fillStyle=g;c.fillRect(a,top,w,h);
+      for(let p=0;p<5;p++){
+        c.fillStyle='#15293860';c.fillRect(a+p*w/5,120+r*49+p*6,w/5,43);
       }
-      addTube(group,curve,.38,detailMaterials[accent]);
+      if(r<.35){
+        c.fillStyle='#d5ceb5a6';
+        for(let l=0;l<6+20*r;l++)c.fillRect(a,top+l*6,w,4);
+      }
+      c.fillStyle='#18232e';c.fillRect(a,top,w,8);c.fillRect(125,top,6,h);c.fillRect(a,top+48,w,5);
+      c.fillStyle='#ecdec0';c.fillRect(a-7,226,w+14,6);
+      c.fillStyle='#110f102e';c.fillRect(0,0,256,13);
+      c.restore();
     }
+  });
+  return new T.MeshStandardMaterial({map,roughness:.52,vertexColors:true});
+});
+const shops=['VIA   MARE','S O L A','CAFFÈ  LIDO','AURELIA','PIAZZA','O R S O','SAIL CLUB','PORTICO'];
+const shop=new T.MeshStandardMaterial({map:texture(c=>{
+  for(let i=0;i<8;i++){
+    c.save();c.translate(0,i*128);
+    c.fillStyle=['#183c3c','#763e32','#253948','#a27249'][i%4];c.fillRect(0,0,1024,128);
+    c.fillStyle='#ffe8b1';c.fillRect(0,6,1024,3);c.fillRect(0,119,1024,3);
+    c.font='bold 78px Georgia,serif';c.textAlign='center';c.fillText(shops[i],512,92,960);c.restore();
   }
-  if(spec.form==='garden'){
-    if(lod===0){
-      // Hanging planting over each stepped terrace. Planters are intentionally
-      // set back behind the authored physical building envelope.
-      const foliage=detailMaterials.foliage;
-      for(let tier=0;tier<4;tier++){
-        const y=CITY_BASE+Math.min(7,b.h*.31)+(b.h-Math.min(7,b.h*.31))*(tier+1)/4;
-        const radius=b.w*(.36-tier*.040);
-        for(let i=0;i<12;i++){
-          const a=i*Math.PI/6;
-          const shrub=own(group,new THREE.Mesh(shrubGeometry,foliage));
-          shrub.position.set(b.x+Math.cos(a)*radius,y+.6,b.z+Math.sin(a)*radius*.85);
-          shrub.scale.set(1.1+hash2(i,tier)*.7,1.0,1.4);
-          shrub.userData.ownedGeometry=false;
-          shrub.castShadow=true;
+}),roughness:.7});
+const finish=new T.MeshStandardMaterial({vertexColors:true,roughness:.66});
+const cube=new T.BoxGeometry();
+const cylinder=new T.CylinderGeometry(.5,.5,1,32);
+function colored(g:T.BufferGeometry,color:string){
+  const c=new T.Color(color),a=new Float32Array(g.attributes.position.count*3);
+  for(let i=0;i<a.length;i+=3)c.toArray(a,i);
+  g.setAttribute('color',new T.BufferAttribute(a,3));return g;
+}
+export function architecture(group:T.Group,buildings:Building[],lod:number){
+  const batches=new Map<T.Material,T.BufferGeometry[]>();
+  function add(mat:T.Material,g:T.BufferGeometry){
+    if(!batches.has(mat))batches.set(mat,[]);
+    batches.get(mat)!.push(g);
+  }
+  function trim(x:number,y:number,z:number,w:number,h:number,d:number,color:string,round=false){
+    add(finish,colored((round?cylinder:cube).clone().scale(w,h,d).translate(x,y,z),color));
+  }
+  function face(x:number,y:number,z:number,w:number,h:number,d:number,k:number,round=false){
+    const g=(round?cylinder:cube).clone(),uv=g.attributes.uv;
+    for(let i=0;i<uv.count;i++){
+      const span=round?w*Math.PI:i<8?d:w;
+      uv.setXY(i,uv.getX(i)*Math.max(1,Math.round(span/3.2))*.25,uv.getY(i)*Math.max(1,Math.round(h/3.45))*.25);
+    }
+    add(walls[k],colored(g.scale(w,h,d).translate(x,y,z),hash2(x,z)>.5?'#ffffff':'#d7e1e3'));
+    trim(x,y+h/2+.1,z,w+.38,.29,d+.38,k===0?'#334e5a':'#ead8b9',round);
+  }
+  function retail(b:Building,w:number,d:number,name?:string){
+    const {x,z}=b;
+    for(let side=0;side<4;side++){
+      const angle=side*Math.PI/2,nx=Math.sin(angle),nz=Math.cos(angle);
+      const len=side%2?d:w,r=(side%2?w:d)/2;
+      const count=Math.max(1,Math.round(len/6)),width=len/count;
+      for(let j=0;j<count;j++){
+        const off=(j+.5)*width-len/2,px=x+off*nz+nx*r,pz=z-off*nx+nz*r;
+        const key=name?3:Math.floor(hash2(px,pz)*8);
+        function strip(y:number,out:number,a:number,h:number,depth:number,color:string,shift=0){
+          trim(px+nx*out+nz*shift,CITY_BASE+y,pz+nz*out-nx*shift,side%2?depth:a,h,side%2?a:depth,color);
+        }
+        strip(1.59,.035,width-.32,2.92,.09,key%2?'#315261':'#263e4b');
+        strip(2.18,.089,width-.38,.54,.02,'#597687');
+        for(const side of [-1,1]){
+          strip(1.48,.1,.07,2.7,.08,'#b49a73',side*width*.21);
+          strip(1.32,.16,.043,.46,.05,'#f4d8a6',side*.16);
+        }
+        strip(1.52,.1,.1,2.94,.12,'#ae8b5f');
+        strip(1.55,.05,.35,3.1,.32,'#ead6b3',width/2);
+        strip(.38,.13,width-.3,.39,.25,'#534d47');
+        strip(2.53,.14,width-.3,.09,.08,'#b69670');
+        strip(3.58,.38,width,.15,.95,'#e3c99f');
+        const sign=new T.PlaneGeometry(width-.32,.7),uv=sign.attributes.uv;
+        for(let i=0;i<4;i++)uv.setY(i,(7-key+uv.getY(i)*.98+.01)/8);
+        add(shop,sign.rotateY(angle).translate(px+nx*.22,CITY_BASE+3.16,pz+nz*.22));
+        if(key%2===0){
+          strip(2.79,.73,width-.5,.13,1.42,key===2?'#a44732':'#245758');
+          strip(2.67,1.4,width-.5,.22,.07,key===2?'#943e30':'#224848');
         }
       }
     }
   }
-  if(spec.form==='foundry'||spec.form==='datavault'){
-    if(lod===0){
-      for(let i=0;i<3;i++){
-        const r=1.2+i*.38;
-        const geo=new THREE.CylinderGeometry(r,r,b.h*.36,12);
-        const pipe=own(group,new THREE.Mesh(geo,detailMaterials.strut));
-        pipe.position.set(b.x+(i-1)*b.w*.17,CITY_BASE+b.h*.64,
-          b.z-b.d*.24);
-        pipe.castShadow=true;
+  for(const b of buildings){
+    const {x,z,w,h,d}=b,area=district(x,z),spec=landmarkFor(b);
+    if(isHalo(b)){
+      group.add(makeHaloExchange(b,lod));
+      // Guestroom wings leave the lift core open through the full height.
+      face(x-3.6,CITY_BASE+36.4,z,21.8,44.2,26,0);
+      face(x+10.95,CITY_BASE+36.4,z+4.2,7.3,44.2,17.6,0);
+      face(x+10.95,CITY_BASE+36.4,z-11.15,7.3,44.2,3.7,0);
+      for(const side of [-1,1])for(let i=-6;i<=6;i++)
+        trim(x+i*2.31,CITY_BASE+36.4,z+side*13.08,.21,44.9,.52,'#dbc097');
+      for(let i=0;i<14;i++)trim(x,CITY_BASE+14.4+i*3.43,z+13.45,29.6,.22,1.42,'#e7d8bf');
+      trim(x,CITY_BASE+59,z+15.8,34,.22,.44,'#b19362');
+      for(let i=0;i<4;i++)trim(x,CITY_BASE+66.68+i*.52,z,34-i*1.3,.3,32-i*1.3,'#ddc39a');
+      trim(x,CITY_BASE+69.8,z,22,3.6,16,'#304458');
+      trim(x,CITY_BASE+71.7,z,23,.31,17,'#dcb67a');
+      continue;
+    }
+    if(spec){
+      for(const [index,s] of landmarkSolids(b).entries()){
+        const rounded=s.kind!=='box',k=index===0?2:s.finish==='glass'?0:s.finish==='metal'?5:3;
+        face(s.x,s.y,s.z,s.w,s.h,s.d,k,rounded);
+        if(!index&&!lod)retail(b,s.w,s.d,spec.name);
+        if(lod===2||!index)continue;
+        const col=s.finish==='metal'?'#a98251':'#d7c9ac';
+        if(rounded){
+          for(let i=0;i<20;i++){
+            const a=i*Math.PI/10;
+            trim(s.x+s.w/2*Math.sin(a),s.y,s.z+s.d/2*Math.cos(a),.28,s.h,.28,col);
+          }
+        }else for(const sign of [-1,1]){
+          for(let j=0;j<=8;j++){
+            trim(s.x+s.w*(j/8-.5),s.y,s.z+sign*s.d/2,.28,s.h,.45,col);
+            trim(s.x+sign*s.w/2,s.y,s.z+s.d*(j/8-.5),.45,s.h,.28,col);
+          }
+        }
+      }
+      continue;
+    }
+    face(x,CITY_BASE+h/2,z,w,h,d,area===4?4:b.style);
+    if(area===2||area===6){
+      const roof=new T.ConeGeometry(.72,1,4).rotateY(Math.PI/4).scale(w+.9,3,d+.9);
+      add(finish,colored(roof.translate(x,CITY_BASE+h+1.58,z),b.seed>.5?'#af5134':'#974128'));
+      trim(x+w*.28,CITY_BASE+h+1.6,z,1.12,3.3,.85,'#cbb896');
+    }
+    if(lod===2)continue;
+    if(area!==6&&area!==2){
+      for(let j=0;j<3;j++){
+        trim(x+(j-1)*w*.2,CITY_BASE+h+.71,z-d*.2,w*.14,1.2,2.6,'#787d7a');
+        trim(x+(j-1)*w*.2,CITY_BASE+h+1.34,z-d*.2,w*.11,.1,2.14,'#495157');
       }
     }
-  }
-  if(spec.form==='arcology'||spec.form==='cantilever'||spec.form==='suspended'){
-    if(lod===0){
-      const y0=CITY_BASE+Math.min(7,b.h*.31),topY=CITY_BASE+b.h*.83;
-      for(const side of [-1,1]){
-        const z=b.z+side*b.d*.37;
-        const lhs=new THREE.Vector3(b.x-b.w*.32,y0,z);
-        const rhs=new THREE.Vector3(b.x+b.w*.32,topY,z);
-        brace(group,lhs,rhs,.65,detailMaterials.strut);
-        brace(group,new THREE.Vector3(b.x+b.w*.32,y0,z),
-          new THREE.Vector3(b.x-b.w*.32,topY,z),.45,detailMaterials[accent]);
-      }
-    }
-    if(lod<2){
-      for(let i=0;i<4;i++){
-        const y=CITY_BASE+b.h*(.30+i*.15);
-        batch.add(accent,b.x,y,b.z+b.d*.37,b.w*.58,.18,.24);
-        batch.add('strut',b.x,y+.19,b.z+b.d*.37,b.w*.6,.19,.24);
-      }
-    }
-  }
-  if(lod===0){
-    // Vertical color accents and a grounded, readable district identity.
-    const posZ=b.z+b.d*.465+.13;
-    addSign(group,spec.name,accent,b.x,CITY_BASE+4.0,posZ,
-      Math.min(22,b.w*.74));
-  }
-}
-export function makeLandmark(b:Building,lod:number):THREE.Group{
-  if(isHalo(b))return makeHaloExchange(b,lod);
-  const spec=landmarkFor(b);
-  if(!spec)throw new Error('Unknown landmark parcel '+b.id);
-  const group=new THREE.Group();
-  group.name='landmark:'+spec.name;
-  const batch=new InstanceBatch();
-  for(const solid of landmarkSolids(b)){
-    const geo=facadeGeometry(solid);
-    const mesh=new THREE.Mesh(geo,material(solid.finish,spec));
-    mesh.userData.ownedGeometry=true;
-    mesh.position.set(solid.x,solid.y,solid.z);
-    mesh.rotation.y=solid.rotation;
-    mesh.scale.set(solid.kind==='box'?solid.w:solid.w/2,solid.h,
-      solid.kind==='box'?solid.d:solid.d/2);
-    mesh.castShadow=lod===0;
-    mesh.receiveShadow=true;
-    group.add(mesh);
-    if(solid.kind==='box')boxStripes(batch,solid,spec.accent,lod);
-    else if(lod<2)cylinderRings(group,solid,spec.accent,lod);
-  }
-  finishDetails(group,b,spec,lod,batch);
-  batch.build(group);
-  return group;
-}
-export function makeSkybridges(cx:number,cz:number,lod:number):THREE.Group{
-  const group=new THREE.Group();
-  const batch=new InstanceBatch();
-  for(const bridge of bridgesForChunk(cx,cz)){
-    const {x,z,y,w,h,d}=bridge;
-    batch.add('shadow',x,y,z,w,h,d);
-    batch.add('strut',x,y+h/2+.18,z,w,.25,d);
-    for(const side of [-1,1]){
-      batch.add('cyan',x,y,z+side*(d/2+.05),w-.5,.13,.14);
-      batch.add('strut',x,y+h/2+1.3,z+side*(d/2-.2),w,.28,.18);
-      if(lod===0){
-        for(let i=0;i<8;i++){
-          batch.add('shadow',x-w/2+(i+.5)*w/8,y+.9,z+side*d/2,
-            .18,1.8,.12);
+    if(area===4||area===0||area===2){
+      for(let j=1;j<b.floors;j++){
+        const yy=CITY_BASE+j*3.45;
+        trim(x,yy,z,w+1.4,.24,d+1.4,'#f0dfc4');
+        if(!lod)for(const sign of [-1,1]){
+          trim(x,yy+.82,z+sign*(d/2+.65),w,.07,.08,'#384749');
+          trim(x+sign*(w/2+.65),yy+.82,z,.08,.07,d,'#384749');
         }
       }
     }
+    if(area===5){
+      trim(x,CITY_BASE+h+2,z,w*.68,4,d*.74,'#536b72');
+      if(b.seed>.53)trim(x,CITY_BASE+h+10,z,.46,19,.46,'#b7b1a7');
+    }
+    if(!lod && area!==6)retail(b,w,d);
   }
-  batch.build(group);
-  return group;
+  for(const [mat,gs] of batches){
+    const mesh=new T.Mesh(mergeGeometries(gs),mat);
+    mesh.receiveShadow=true;mesh.castShadow=lod===0&&mat!==shop;mesh.userData.ownedGeometry=true;group.add(mesh);
+  }
 }

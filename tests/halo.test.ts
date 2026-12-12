@@ -1,3 +1,4 @@
+import {advanceCabin,cabinPose,requestCabin} from '../shared/elevator.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BUILDINGS } from '../shared/city.js';
@@ -55,54 +56,51 @@ test('open main entrance permits walking into furnished lobby; walls remain soli
   physics.updateScenery([person]);
   for(let n=0;n<44;n++)physics.move('entry',person,move(1,0),.05);
   assert.ok(person.z<-123.5,'must enter through the actual glass wall doorway: '+person.z);
-  assert.ok(person.z>-142,'pedestal protects the main artwork');
+  assert.ok(person.z>-142);
   const wall=actor(47.3,-140);
   for(let n=0;n<40;n++)physics.move('wall',wall,move(0,-1,true),.05);
   assert.ok(wall.x>45.9,'exterior glazing remains collidable: '+wall.x);
   physics.free();
 });
 
-test('authoritative elevator animates every level, ignores held E, and cycles safely',async()=>{
-  const physics=await PhysicsRuntime.create();
-  const person=actor(HALO_LIFT.x,HALO_LIFT.z);
-  physics.updateScenery([person]);
-  for(let level=1;level<=3;level++){
-    const oldY=person.y;
-    physics.move('lift',person,move(0,0,true),.05);
-    assert.ok(person.lift,'pressing E from elevator starts an actual journey');
-    assert.equal(person.y,oldY,'no instant teleport');
-    const steps=Math.ceil(person.lift!.duration/.05);
-    let previous=person.y;
-    for(let n=0;n<steps+2;n++){
-      physics.move('lift',person,move(0,0,true),.05);
-      const upward=level<3;
-      if(n<steps-1)
-        assert.ok(upward?person.y>=previous-.001:person.y<=previous+.001,'smooth monotonic cabin travel');
-      previous=person.y;
+test('shared lift requires boarding and waits for the door, two passengers reach the sky bar',async()=>{
+  const physics=await PhysicsRuntime.create(),c=physics.cabin;
+  const a=actor(38,-143),b=actor(37.35,-147.55);
+  const feet=(p:typeof a)=>({...p,y:p.y-EYE_HEIGHT});
+  const step=(n:number,forward=0)=>{
+    for(let k=0;k<n;k++){
+      advanceCabin(c,.05);
+      physics.move('a',a,move(forward,0),.05);
+      physics.move('b',b,move(0,0),.05);
     }
-    assert.ok(!person.lift,'journey completes');
-    assert.ok(Math.abs(person.y-EYE_HEIGHT-HALO_LEVELS[level%3])<.07,
-      'arrived exactly on target level '+level);
-    for(let held=0;held<8;held++)physics.move('lift',person,move(0,0,true),.05);
-    assert.ok(Math.abs(person.y-EYE_HEIGHT-HALO_LEVELS[level%3])<.07,'held E is debounced');
-    physics.move('lift',person,move(0,0,false),.05);
-  }
-  assert.equal(person.x,HALO_LIFT.x);
+  };
+  assert.equal(requestCabin(c,feet(a),2,[]),false);
+  step(14,1);
+  assert.ok(a.z< -146.35,'can walk through the open doors: '+a.z);
+  assert.equal(requestCabin(c,feet(a),2,[feet(a),{x:38,y:HALO_LEVELS[0],z:-145.47}]),false);
+  assert.equal(requestCabin(c,feet(a),2,[feet(a),feet(b)]),true);
+  const pos=a.z;step(18,-1);
+  assert.equal(a.z,pos);
+  assert.equal(cabinPose(c).y,HALO_LEVELS[0]);
+  step(55);assert.ok(cabinPose(c).door===0 && a.y>10 && a.y<60);
+  assert.equal(a.y,b.y);
+  step(240);
+  assert.equal(c.from,2);assert.equal(cabinPose(c).door,1);
+  assert.ok(Math.abs(a.y-EYE_HEIGHT-HALO_LEVELS[2])<.01);
+  step(14,-1);assert.ok(a.z> -144,'passenger can exit at top: '+a.z);
+  const ground=actor(38,-143);
+  for(let i=0;i<30;i++)physics.move('ground',ground,move(1,0),.05);
+  assert.ok(ground.z>=-145.45,'cannot enter an empty shaft');
+  assert.ok(requestCabin(c,feet(ground),0,[feet(ground)]));
+  assert.equal(requestCabin(c,feet(a),1,[]),false);
+  step(300);assert.equal(c.from,0);
   physics.free();
 });
 
-test('elevator interaction is spatially and vertically authorized',async()=>{
-  const physics=await PhysicsRuntime.create();
-  for(const [id,x,z,y] of [
-    ['remote',HALO_LIFT.x+20,HALO_LIFT.z,HALO_LEVELS[0]],
-    ['outside',HALO_LIFT.x,HALO_LIFT.z+20,HALO_LEVELS[0]],
-    ['roof',HALO_LIFT.x,HALO_LIFT.z,HALO_LEVELS[2]+14]
-  ] as const){
-    const a={...actor(x,z),y:y+EYE_HEIGHT};
-    physics.move(id,a,move(0,0,true),.05);
-    assert.ok(!a.lift,'lift should reject unauthorized location');
+test('remote floor selection is rejected',()=>{
+  for(const p of [{x:0,z:0,y:HALO_LEVELS[0]},{x:38,z:-147,y:180}]){
+    assert.equal(requestCabin({from:0,to:0,duration:0,elapsed:0},p,2,[]),false);
   }
-  physics.free();
 });
 
 test('lobby furniture, mezzanine railing and sky gallery are physical objects',async()=>{
@@ -113,10 +111,10 @@ test('lobby furniture, mezzanine railing and sky gallery are physical objects',a
   for(let i=0;i<50;i++)physics.move('furniture',chair,move(0,1),.05);
   assert.ok(chair.x>x0,'can approach lounge from outside');
   assert.ok(chair.x<17.3,'cannot pass through the west sofa');
-  const mezz=actor(38,-147,1);
+  const mezz=actor(39,-143,1);
   for(let i=0;i<20;i++)physics.move('mezz',mezz,move(0,0),.05);
   assert.ok(Math.abs(mezz.y-EYE_HEIGHT-HALO_LEVELS[1])<.06);
-  const upper=actor(38,-147,2);
+  const upper=actor(39,-143,2);
   for(let i=0;i<20;i++)physics.move('sky',upper,move(0,0),.05);
   assert.ok(Math.abs(upper.y-EYE_HEIGHT-HALO_LEVELS[2])<.06);
   physics.free();

@@ -1,7 +1,8 @@
+import {WEST,EAST,NORTH,SOUTH,ridgeX,ridgeY,onRidge} from './atlas.js';
 export const WORLD_LIMIT = 1968;
 export const CHUNK_SIZE = 96;
 export const SEA_LEVEL = 0;
-export const SPAWN = { x: 18, z: 44 };
+export const SPAWN = { x: 28, z: -10 };
 export const CITY_BASE = 3.4;
 
 export function hash2(x: number, z: number): number {
@@ -37,20 +38,24 @@ export function terrainHeight(x: number, z: number): number {
   const uplift = smoothstep(260, 1250, Math.hypot(x * .83, z + 195));
   let y = 2 + (broad - .43) * 58 + uplift * (20 + ridges + fbm(warpX / 140, warpZ / 140) * 72);
   y += (noise2(x / 35, z / 35) - .5) * 4.8 * (0.3 + uplift);
-  const coastalWater = smoothstep(115, 620, z) * 62;
-  y -= coastalWater;
-  const cityDx = Math.max(0, Math.abs(x) - 340);
-  const cityDz = Math.max(0, -560 - z, z + 60);
-  const cityMask = 1 - smoothstep(0, 115, Math.hypot(cityDx, cityDz));
-  const harborMask = 1 - smoothstep(100, 225, Math.hypot(x - SPAWN.x, z - SPAWN.z));
-  const flat = Math.max(cityMask, harborMask);
-  return y * (1 - flat) + CITY_BASE * flat;
+  // City terrace, shallow beach and a mountain pass with a graded road bed.
+  const edge=Math.max(WEST-x,x-EAST,NORTH-z,0);
+  const shelf=1-smoothstep(8,165,edge);
+  const shore=58+17*Math.sin(x*.017)+13*Math.sin(x*.006);
+  const sea=CITY_BASE-7*smoothstep(shore,shore+72,z)-32*smoothstep(140,420,z);
+  y+= (sea-y)*shelf;
+  y-=smoothstep(85,440,z)*(1-shelf)*135;
+  if(z<NORTH && z> -1890){
+    const blend=(1-smoothstep(11,80,Math.abs(x-ridgeX(z))))*smoothstep(-1890,-1800,z);
+    y+=(ridgeY(z)-y)*blend;
+  }
+  return y;
 }
-export function isCity(x: number, z: number): boolean {
-  return Math.abs(x) <= 336 && z >= -560 && z <= -56;
+export function isCity(x:number,z:number){
+  return x>=WEST && x<=EAST && z>=NORTH && z<=SOUTH;
 }
 export function terrainBiome(x: number, z: number): 'city' | 'beach' | 'forest' | 'alpine' | 'snow' | 'seabed' {
-  if (isCity(x, z) || Math.hypot(x - SPAWN.x, z - SPAWN.z) < 110) return 'city';
+  if (isCity(x,z) || onRidge(x,z) || (Math.abs(x)<118 && z>=0 && z<60)) return 'city';
   const y = terrainHeight(x, z);
   if (y < -1) return 'seabed';
   if (y < 4) return 'beach';

@@ -15,7 +15,14 @@ const occupied=new Set(BUILDINGS.map(b=>b.id));
 for(let ix=-6;ix<=5;ix++)for(let iz=-10;iz<=-2;iz++){
   const x=(ix+.5)*CITY_GRID,z=(iz+.5)*CITY_GRID;
   const lot=ix+':'+iz;
-  if(!occupied.has(lot)){
+  if(lot==='0:-2'){
+    for(const side of [-1,1])for(const z of [-72,-84,-96]){
+      const x=28+side*13;
+      box('jardin'+side+z,'copper',x,CITY_BASE+.49,z,6,.54,6,true);
+      box('hedge'+side+z,'shrub',x,CITY_BASE+.98,z,5.65,.61,5.65);
+      box('bench'+side+z,'copper',x-side*3.9,CITY_BASE+.53,z,.67,.52,3.6,true);
+    }
+  }else if(!occupied.has(lot)){
     box(lot+':park','garden',x,CITY_BASE+.09,z,42,.19,42);
     for(let t=0;t<7;t++){
       const tx=x+(hash2(ix*61+t,iz*13)-.5)*30;

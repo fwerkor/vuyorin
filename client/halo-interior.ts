@@ -6,7 +6,8 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { Building } from '../shared/city';
-import { haloInterior, HALO_LIFT, type HaloPart, type HaloFinish } from '../shared/halo';
+import {cabinPose,idleCabin,type Cabin} from '../shared/elevator';
+import { HALO_LEVELS, haloInterior, HALO_LIFT, type HaloPart, type HaloFinish } from '../shared/halo';
 import { CITY_BASE } from '../shared/world';
 
 const box=new THREE.BoxGeometry(1,1,1);
@@ -34,7 +35,7 @@ function mat(name:HaloFinish):THREE.Material {
     result=new THREE.MeshPhysicalMaterial({
       color:name==='glass'?'#92ccdf':'#b9e9e7',
       roughness:name==='glass'?.095:.40,metalness:.20,
-      transparent:true,opacity:name==='glass'?.37:.58,
+      transparent:true,opacity:name==='glass'?.16:.49,
       depthWrite:false,side:THREE.DoubleSide,clearcoat:.9,clearcoatRoughness:.08
     });
   }else if(name==='cyan'||name==='amber'){
@@ -46,7 +47,7 @@ function mat(name:HaloFinish):THREE.Material {
       roughness:.22,metalness:.12
     });
   }else if(name==='plant'){
-    result=new THREE.MeshStandardMaterial({color:'#3e7a62',roughness:.95,flatShading:true});
+    result=new THREE.MeshStandardMaterial({color:'#557d3e',roughness:.95,flatShading:true});
   }else if(name==='screen'){
     result=new THREE.MeshStandardMaterial({
       color:'#153c48',emissive:'#0c8ba3',emissiveIntensity:1.5,
@@ -59,7 +60,7 @@ function mat(name:HaloFinish):THREE.Material {
       blacksteel:.42,bronze:.28,marble:.37,timber:.7,terrazzo:.49,fabric:.91
     };
     const metalness:Partial<Record<HaloFinish,number>>={
-      blacksteel:.8,bronze:.66,marble:.05,timber:.02,terrazzo:.11,fabric:0
+      blacksteel:.4,bronze:.34,marble:.05,timber:.02,terrazzo:.11,fabric:0
     };
     result=new THREE.MeshStandardMaterial({
       map:texture(textureFiles[name]!),
@@ -153,73 +154,99 @@ function sign(group:THREE.Group,lines:string[],x:number,y:number,z:number,w:numb
 function decorativeElements(group:THREE.Group,b:Building,lod:number):void{
   if(lod>=2)return;
   const {x,z}=b;
-  // Architectural halo at the tower crown, visible from the harbor.
-  for(const [i,r] of [[0,14.85],[1,14.25],[2,13.92]] as const){
-    const geo=new THREE.TorusGeometry(r,.17,10,64);
-    const mesh=new THREE.Mesh(geo,mat(i===1?'bronze':'cyan'));
-    mesh.rotation.x=Math.PI/2;
-    mesh.position.set(x,CITY_BASE+25.3-i*3.8,z);
-    mesh.userData.ownedGeometry=true;group.add(mesh);
-  }
   if(lod!==0)return;
-  // Four warm pools of light and cyan-blue light cove accents.
-  const lamps=[
-    [x-9,CITY_BASE+5.8,z+7,'#ffcda0',15,20],
-    [x+8,CITY_BASE+5.5,z-5,'#79deef',11,19],
-    [x-11,CITY_BASE+11,z-11,'#e8d9b0',10,17],
-    [x+2,CITY_BASE+23.0,z+1,'#afedf9',17,24]
-  ] as const;
-  for(const [lx,ly,lz,color,intensity,range] of lamps){
-    const light=new THREE.PointLight(color,intensity,range,2);
-    light.position.set(lx,ly,lz);group.add(light);
+  for(const [xx,yy,zz,power] of [[-7,5,7,42],[0,7,0,112],[10,4,-3,38],[-11,4,-7,50],[0,63,0,110]]){
+    const light=new THREE.PointLight('#ffdeaa',power,19,2);
+    light.position.set(x+xx,CITY_BASE+yy,z+zz);group.add(light);
   }
-  // Suspended elliptical chandelier, designed to read from the lobby below.
-  for(let i=0;i<3;i++){
-    const geo=new THREE.TorusGeometry(3.8-i*.8,.11,8,52);
-    const mesh=new THREE.Mesh(geo,mat(i===0?'cyan':'bronze'));
-    mesh.rotation.x=Math.PI/2+(.09+i*.11);
-    mesh.position.set(x,CITY_BASE+11.9-i*.65,z);
-    mesh.userData.ownedGeometry=true;group.add(mesh);
+  // Cascading brass and opal pendant in the open atrium.
+  for(let i=0;i<39;i++){
+    const a=i*2.4,r=1+2.75*Math.sqrt(i/39),h=9.3-i*.14;
+    for(const wire of [true,false]){
+      const mesh=new THREE.Mesh(wire?cylinder:sphere,mat(wire?'bronze':'amber'));
+      mesh.position.set(x+Math.cos(a)*r,CITY_BASE+13.77-h*(wire?.5:1),z+Math.sin(a)*r);
+      if(wire)mesh.scale.set(.012,h,.012);else mesh.scale.set(.21,.5,.21);
+      group.add(mesh);
+    }
   }
-  sign(group,['HALO EXCHANGE','PUBLIC ATRIUM · OPEN 24/7'],x,
-    CITY_BASE+6.2,z+18.35,8.7);
-  sign(group,['CONCIERGE','DISTRICT INFORMATION'],x-8.4,CITY_BASE+4.4,z+14.14,5.8,'#ffce85');
-  sign(group,['NIGHT COFFEE','ROASTERS · NORTH WING'],x-11.5,CITY_BASE+3.6,z-13.6,6.2,'#ffce85');
-  sign(group,['LEVEL 02','GALLERY / ATRIUM'],x-1,CITY_BASE+9.2,z+15.7,5.3);
-  sign(group,['SKY LOUNGE','PANORAMIC OBSERVATORY'],x,CITY_BASE+22.4,z-13.0,6.1);
-  sign(group,['E · SKY LIFT','LEVELS 01 · 02 · 03'],HALO_LIFT.x,
-    CITY_BASE+4.1,HALO_LIFT.z-1.68,3.6);
-  sign(group,['MAIN ATRIUM','GALLERY · CAFE · LOUNGE'],x-6,
-    CITY_BASE+10.4,z-6.9,5.1,'#ffce85');
-  // HaloExchange's data sculpture uses physically present pedestals,
-  // illuminated transparent rings and floating artwork.
-  const artGeo=new THREE.TorusKnotGeometry(1.38,.14,96,8,2,3);
-  const sculpture=new THREE.Mesh(artGeo,mat('cyan'));
-  sculpture.position.set(x,CITY_BASE+4.25,z);
-  sculpture.userData.ownedGeometry=true;
-  group.add(sculpture);
+  sign(group,['A U R E L I A','HOTEL   /   SEAFRONT'],x,CITY_BASE+5.89,z+18.15,8.8,'#ffce85');
+  sign(group,['A U R E L I A'],x-8.5,CITY_BASE+3.58,z+3.2,5.9,'#ffce85');
+  sign(group,['CAFFÈ   LIDO'],x-11.7,CITY_BASE+4.23,z-10.08,5.45,'#ffce85');
+  sign(group,['LOUNGE    18'],x,CITY_BASE+62.55,z-14.9,5.7,'#ffce85');
+  sign(group,['LIFTS    →'],x+6,CITY_BASE+5.88,z+7.36,3.1,'#ffce85');
+  for(const a of [-1,1]){
+    const rod=new THREE.Mesh(cylinder,mat('bronze'));rod.position.set(x+6+a,CITY_BASE+6.53,z+7.36);
+    rod.scale.set(.012,.6,.012);group.add(rod);
+  }
 }
-export function makeHaloExchange(b:Building,lod:number):THREE.Group{
+export function makeHaloExchange(b:Building,lod:number){
   const group=new THREE.Group();
-  group.name='HALO EXCHANGE · FURNISHED';
   if(lod===2){
-    // Keep the original skyline silhouette at long distance without
-    // transmitting the detailed room fittings.
-    const pedestal=new THREE.Mesh(box,mat('blacksteel'));
-    pedestal.position.set(b.x,CITY_BASE+5.1,b.z);
-    pedestal.scale.set(b.w*.92,10.2,b.d*.92);
-    group.add(pedestal);
-    const tower=new THREE.Mesh(cylinder,mat('glass'));
-    tower.position.set(b.x,CITY_BASE+19.8,b.z);
-    tower.scale.set(13.8,12,13.8);
-    group.add(tower);
-    const crown=new THREE.Mesh(cylinder,mat('bronze'));
-    crown.position.set(b.x,CITY_BASE+25.5,b.z);
-    crown.scale.set(14.65,.8,14.65);
-    group.add(crown);
-    return group;
-  }
-  for(const part of haloInterior(b))addMesh(group,part,lod);
+    const podium=new THREE.Mesh(box,mat('cream'));
+    podium.scale.set(36,14,36);podium.position.set(b.x,CITY_BASE+7,b.z);group.add(podium);
+  }else for(const part of haloInterior(b))addMesh(group,part,lod);
   decorativeElements(group,b,lod);
   return group;
+}
+
+export class HotelLift{
+  private root=new THREE.Group();
+  private car=new THREE.Group();
+  private doors:THREE.Mesh[]=[];
+  private canvas=document.createElement('canvas');
+  private map:THREE.CanvasTexture;
+  private text='';
+  constructor(scene:THREE.Scene){
+    this.root.position.set(HALO_LIFT.x,0,HALO_LIFT.z);scene.add(this.root);this.root.add(this.car);
+    const panel=(parent:THREE.Group,key:HaloFinish,x:number,y:number,z:number,w:number,h:number,d:number)=>{
+      const m=new THREE.Mesh(box,mat(key));m.position.set(x,y,z);m.scale.set(w,h,d);
+      m.receiveShadow=true;parent.add(m);return m;
+    };
+    this.canvas.width=512;this.canvas.height=128;
+    this.map=new THREE.CanvasTexture(this.canvas);this.map.colorSpace=THREE.SRGBColorSpace;
+    const screen=new THREE.MeshBasicMaterial({map:this.map});
+    const display=(parent:THREE.Group,y:number,z:number,reverse=false)=>{
+      const mesh=new THREE.Mesh(new THREE.PlaneGeometry(1.44,.36),screen);
+      mesh.position.set(0,y,z);if(reverse)mesh.rotation.y=Math.PI;parent.add(mesh);
+    };
+    for(const level of HALO_LEVELS){
+      for(const a of [-1,1])this.doors.push(panel(this.root,'bronze',a*.56,level+1.27,1.57,1.116,2.54,.07));
+      display(this.root,level+2.92,1.73);
+    }
+    panel(this.car,'terrazzo',0,-.084,0,3.1,.17,3.1);
+    panel(this.car,'timber',0,2.7,0,3.1,.18,3.1);
+    panel(this.car,'amber',0,2.595,0,2.4,.04,1.87);
+    panel(this.car,'timber',0,1.3,-1.47,3.07,2.6,.12);
+    panel(this.car,'bronze',0,.98,-1.34,2.83,.065,.075);
+    display(this.car,1.91,-1.39);
+    display(this.car,2.35,1.29,true);
+    for(const a of [-1,1]){
+      panel(this.car,'timber',a*1.5,1.29,0,.11,2.58,3.06);
+      panel(this.car,'bronze',a*1.36,.98,0,.075,.065,2.9);
+      panel(this.car,'amber',a*1.425,1.33,-1.31,.03,2.47,.035);
+      panel(this.car,'blacksteel',a*1.31,1.3,1.42,.46,2.6,.15);
+      this.doors.push(panel(this.car,'bronze',a*.56,1.28,1.43,1.11,2.56,.09));
+    }
+    for(let i=0;i<3;i++)panel(this.car,'amber',1.31,1.12+i*.16,1.33,.075,.075,.03);
+    const lamp=new THREE.PointLight('#ffe1ac',5.2,4,2);lamp.position.y=2.39;this.car.add(lamp);
+    this.update(idleCabin(),38,-147);
+  }
+  update(c:Cabin,x:number,z:number){
+    this.root.visible=Math.hypot(x-38,z+147)<100;
+    if(!this.root.visible)return;
+    const p=cabinPose(c);
+    this.car.position.y=p.y;
+    this.doors.forEach((m,i)=>{
+      const k=Math.floor(i/2);
+      m.position.x=(i%2?1:-1)*(.56+(k===3||k===p.level?p.door*1.11:0));
+    });
+    const floor=p.y<7?'G':p.y<10.61?'02':String(Math.round(2+(p.y-10.6)/3.25)).padStart(2,'0');
+    const label=(c.duration?(c.to>c.from?'▲  ':'▼  '):'')+floor+'    /    '+['LOBBY','GALLERY','SKY BAR'][c.to];
+    if(label===this.text)return;
+    this.text=label;
+    const ctx=this.canvas.getContext('2d')!;
+    ctx.fillStyle='#171b1f';ctx.fillRect(0,0,512,128);ctx.fillStyle='#ffe4a4';
+    ctx.font='bold 49px sans-serif';ctx.textAlign='center';ctx.fillText(label,256,82,490);
+    this.map.needsUpdate=true;
+  }
 }

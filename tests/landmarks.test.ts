@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BUILDINGS } from '../shared/city.js';
 import { CITY_BASE } from '../shared/world.js';
-import { LANDMARKS, CITY_BRIDGES, landmarkFor, landmarkSolids, bridgesForChunk } from '../shared/landmarks.js';
+import { LANDMARKS, landmarkFor, landmarkSolids } from '../shared/landmarks.js';
 import { PhysicsRuntime, EYE_HEIGHT, groundHeight } from '../shared/physics.js';
 import { isHalo } from '../shared/halo.js';
 
@@ -28,15 +28,13 @@ test('every landmark is a distinct named and authored parcel with multiple physi
     }
   }
 });
-test('elevated skybridges are uniquely indexed to streaming tiles',()=>{
-  assert.ok(CITY_BRIDGES.length>=2);
-  assert.equal(new Set(CITY_BRIDGES.map(s=>s.id)).size,CITY_BRIDGES.length);
-  for(const bridge of CITY_BRIDGES){
-    assert.ok(bridge.y>14,'walkable streets remain unobstructed');
-    const tile=bridgesForChunk(Math.round(bridge.x/96),Math.round(bridge.z/96));
-    assert.ok(tile.some(x=>x.id===bridge.id));
-  }
+test('central spire steps back at each storey group',()=>{
+  const b=BUILDINGS.find(b=>b.id==='0:-5')!;
+  const sections=landmarkSolids(b);
+  assert.ok(b.h>150);
+  for(let i=1;i<sections.length;i++)assert.ok(sections[i].w<sections[i-1].w);
 });
+
 test('Rapier blocks an authored podium and retains walkable surrounding streets',async()=>{
   const runtime=await PhysicsRuntime.create();
   const b=BUILDINGS.find(b=>b.id==='0:-5')!;

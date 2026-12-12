@@ -1,21 +1,23 @@
+import {idleCabin,inside,cabinPose} from './elevator.js';
+import {fixtures,streetY,wheelFeet} from './boulevard.js';
 type RapierModule = typeof import('@dimforge/rapier3d-compat').default;
 let RAPIER: RapierModule;
 import type { ClientInput } from './protocol.js';
 import { BUILDINGS, sceneryForChunk } from './city.js';
 import { PORT_SHAPES } from './harbor.js';
 import { CITY_PROPS } from './city-furniture.js';
-import { landmarkSolids, landmarkFor, CITY_BRIDGES } from './landmarks.js';
-import { haloInterior, haloSupportHeight, HALO_LEVELS, haloLiftNearby, haloNextFloor, haloFloorIndex, HALO_LIFT, isHalo } from './halo.js';
+import { landmarkSolids, landmarkFor } from './landmarks.js';
+import { haloInterior, haloSupportHeight, HALO_LIFT, isHalo } from './halo.js';
 import { CHUNK_SIZE, CITY_BASE, SEA_LEVEL, clampWorld, isCity, terrainHeight, wrapAngle } from './world.js';
 
 export const EYE_HEIGHT=1.7;
 export const PLAYER_RADIUS=.34;
 const CAPSULE_MIDDLE=1.0;
 const CAPSULE_HALF_HEIGHT=.59;
-export interface LiftTravel { from:number; to:number; elapsed:number; duration:number }
+
 export interface MotionState {
   x:number; y:number; z:number; vy:number; grounded:boolean;
-  jumpHeld:boolean; interactHeld?:boolean; lift?:LiftTravel|null;
+  jumpHeld:boolean; interactHeld?:boolean;
 }
 type Collider=import('@dimforge/rapier3d-compat').Collider;
 interface Actor { collider:Collider; }
@@ -32,6 +34,7 @@ export class PhysicsRuntime {
   private remoteActorIds=new Set<string>();
   private scenery=new Map<string,Collider[]>();
   private lastScenerySignature='';
+  cabin=idleCabin();
   private constructor(){
     this.world=new RAPIER.World({x:0,y:-physicsGravity,z:0});
     this.controller=this.world.createCharacterController(.015);
@@ -71,9 +74,8 @@ export class PhysicsRuntime {
         }
       } else this.addBox(b.x,CITY_BASE+b.h/2,b.z,b.w,b.h,b.d);
     }
-    for(const bridge of CITY_BRIDGES){
-      this.addBox(bridge.x,bridge.y,bridge.z,bridge.w,bridge.h,bridge.d);
-    }
+    for(const p of wheelFeet)this.addBox(p.x,CITY_BASE+1.8,p.z,2.2,3.6,1.85);
+    for(const f of fixtures)this.addBox(f.x,streetY+f.h/2,f.z,f.w,f.h,f.d);
     for(const p of PORT_SHAPES){
       if(p.solid)this.addBox(p.x,p.y,p.z,p.w,p.h,p.d);
     }
@@ -180,18 +182,11 @@ export class PhysicsRuntime {
   move(id:string,s:MotionState,m:ClientInput,dt:number):void {
     const actor=this.ensureActor(id,s);
     const step=Math.min(Math.max(dt,0),.05);
-    if(s.lift){
-      // Deterministic travel on server/client; movement is locked inside cab.
-      const lift=s.lift;
-      lift.elapsed=Math.min(lift.elapsed+step,lift.duration);
-      const t=lift.elapsed/lift.duration;
-      const ease=t*t*(3-2*t);
-      s.x=HALO_LIFT.x;s.z=HALO_LIFT.z;
-      s.y=lift.from+(lift.to-lift.from)*ease+EYE_HEIGHT;
-      s.vy=0;s.grounded=t>=1;
-      s.interactHeld=!!m.interact;s.jumpHeld=m.jump;
-      if(t>=1)s.lift=null;
-      actor.collider.setTranslation({x:s.x,y:s.y-EYE_HEIGHT+CAPSULE_MIDDLE,z:s.z});
+    const aboard=inside(s.x,s.z);
+    const pose=cabinPose(this.cabin);
+    if(aboard && this.cabin.duration){
+      s.y=pose.y+EYE_HEIGHT;s.vy=0;s.grounded=true;
+      actor.collider.setTranslation({x:s.x,y:pose.y+CAPSULE_MIDDLE,z:s.z});
       return;
     }
     const yaw=wrapAngle(m.yaw),mag=Math.max(1,Math.hypot(m.forward,m.strafe));
@@ -208,28 +203,18 @@ export class PhysicsRuntime {
       const tx=clampWorld(s.x+sweep.x),tz=clampWorld(s.z+sweep.z);
       const prev=groundHeight(s.x,s.z),next=groundHeight(tx,tz);
       const grade=next-prev,horizontal=Math.hypot(sweep.x,sweep.z);
-      if(!s.grounded || grade<=.17+horizontal*.95){
+      const crossed=aboard!==inside(tx,tz);
+      const open=!this.cabin.duration && Math.abs(foot-pose.y)<.24 &&
+        Math.abs(tx-HALO_LIFT.x)<.81 && Math.max(tz,s.z)>HALO_LIFT.z+1.49;
+      if((!crossed || open) && (!s.grounded || grade<=.17+horizontal*.95)){
         s.x=tx;s.z=tz;
       }
     }
-    // The shared world, never untrusted player coordinates, authorizes lift
-    // activation. Only an edge-triggered key press near the lift is accepted.
-    if(m.interact && !s.interactHeld && haloLiftNearby(s.x,s.z,foot) && s.grounded){
-      const from=HALO_LEVELS[haloFloorIndex(foot)];
-      const to=HALO_LEVELS[haloNextFloor(foot)];
-      s.lift={from,to,elapsed:0,duration:Math.max(1.5,Math.abs(to-from)/4.5)};
-      s.x=HALO_LIFT.x;s.z=HALO_LIFT.z;
-      s.y=from+EYE_HEIGHT;s.vy=0;s.grounded=false;
-      s.interactHeld=true;s.jumpHeld=m.jump;
-      actor.collider.setTranslation({x:s.x,y:s.y-EYE_HEIGHT+CAPSULE_MIDDLE,z:s.z});
-      return;
-    }
-    s.interactHeld=!!m.interact;
-    if(m.jump&&!s.jumpHeld&&s.grounded){s.vy=6.4;s.grounded=false;}
+    if(m.jump&&!s.jumpHeld&&s.grounded&&!inside(s.x,s.z)){s.vy=6.4;s.grounded=false;}
     s.jumpHeld=m.jump;
     const previousFeet=s.y-EYE_HEIGHT;
     const authored=haloSupportHeight(s.x,s.z,previousFeet);
-    const floor=Math.max(groundHeight(s.x,s.z),authored??-Infinity);
+    const floor=inside(s.x,s.z)?pose.y:Math.max(groundHeight(s.x,s.z),authored??-Infinity);
     if(s.grounded&&previousFeet>floor+.32)s.grounded=false;
     s.vy-=physicsGravity*step;
     s.y+=s.vy*step;

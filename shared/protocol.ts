@@ -1,3 +1,4 @@
+import type {Cabin} from './elevator.js';
 import type { Appearance } from './appearance.js';
 export interface PlayerState {
   id: string;
@@ -18,10 +19,10 @@ export interface ClientInput {
   jump: boolean;
   interact?: boolean;
 }
-export type ClientMessage = ClientInput | { type: 'ping'; sent: number } | { type:'appearance'; appearance:Appearance };
+export type ClientMessage = {type:"floor";floor:number} | ClientInput | { type: 'ping'; sent: number } | { type:'appearance'; appearance:Appearance };
 export type ServerMessage =
   | { type: 'welcome'; id: string; tickRate: number; players: PlayerState[] }
-  | { type: 'snapshot'; players: PlayerState[]; ack: number; time: number; online: number }
+  | { type: 'snapshot'; cabin:Cabin; players: PlayerState[]; ack: number; time: number; online: number }
   | { type: 'presence'; online: number }
   | { type: 'pong'; sent: number }
   | { type: 'error'; message: string };

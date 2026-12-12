@@ -9,7 +9,7 @@ import { CITY_BASE } from './world.js';
 import type { Building } from './city.js';
 
 export const HALO_PARCEL='0:-3';
-export const HALO_LEVELS=[CITY_BASE+.18,CITY_BASE+7.20,CITY_BASE+16.20] as const;
+export const HALO_LEVELS=[CITY_BASE+.18,CITY_BASE+7.20,CITY_BASE+59.20] as const;
 export const HALO_LIFT={x:38,z:-147,radius:2.15} as const;
 export type HaloFinish =
   | 'blacksteel'|'bronze'|'marble'|'timber'|'terrazzo'|'glass'
@@ -43,10 +43,10 @@ export function haloSupportHeight(x:number,z:number,previousFeetY:number):number
   const X=x-28,Z=z+140;
   if(Math.abs(X)>20||Math.abs(Z)>20)return null;
   const nearEnough=(height:number)=>height<=previousFeetY+.28;
-  const upper=Math.hypot(X,Z)<=13.75;
+  const upper=Math.abs(X)<=16.7&&Math.abs(Z)<=15.7;
   if(upper && nearEnough(HALO_LEVELS[2]))return HALO_LEVELS[2];
   const ring=(Math.abs(X)<=17.3&&Math.abs(Z)<=17.3) &&
-    (Math.abs(X)>=7.1||Math.abs(Z)>=6.7);
+    (Math.abs(X)>=7||Math.abs(Z)>=7);
   if(ring&&nearEnough(HALO_LEVELS[1]))return HALO_LEVELS[1];
   return null;
 }
@@ -61,193 +61,107 @@ export function haloInterior(b:Building):readonly HaloPart[] {
   }
   const panel=(id:string,dx:number,yy:number,dz:number,w:number,h:number,d:number,yaw=0)=>
     part(id,'glass',dx,yy,dz,w,h,d,true,1,'box',yaw);
-  // Structural shell: transparent perimeter walls with a *real* 8-m entrance.
-  // No solid cuboid occupies the entire building footprint.
-  part('foundation','terrazzo',0,.07,0,36.1,.14,36.1,false,2);
-  panel('ground-west',-17.9,7.65,0,.20,14.65,35.8);
-  panel('ground-east',17.9,7.65,0,.20,14.65,35.8);
-  panel('ground-north',0,7.65,-17.9,35.8,14.65,.20);
-  panel('ground-south-left',-11.05,3.75,17.9,13.70,6.8,.22);
-  panel('ground-south-right',11.05,3.75,17.9,13.70,6.8,.22);
-  panel('ground-south-upper',0,11.4,17.9,35.8,7.1,.20);
-  part('entry-arch','blacksteel',0,7.15,17.9,9.0,.48,.72,true,0);
-  for(const side of [-1,1]){
-    part('door-mullion-'+side,'bronze',side*4.12,3.75,17.9,.30,7.1,.65,true,0);
-    part('entry-canopy-arm-'+side,'blacksteel',side*3.8,7.55,19, .25,.35,3.0,true,0);
-  }
-  part('entry-canopy','bronze',0,7.85,19.2,11,.32,3.45,true,1);
-  // Full-height glass mullions and horizontal transoms make the glazing read
-  // as real construction instead of an invisible alpha wall. Existing glazing
-  // owns collision; trims are deliberately visual only.
-  for(const side of [-1,1]){
-    for(let i=-3;i<=3;i++){
-      const dz=i*4.4;
-      part('side-mullion-'+side+'-'+i,'blacksteel',side*17.94,7.65,dz,.16,14.65,.24,false,1);
+  // A double-height winter garden surrounded by a gallery. Keep a true shaft
+  // through the east wing on all levels. Local shaft centre is (10,-7).
+  function deck(id:string,y:number,w:number,d:number,hole:boolean){
+    function slab(key:string,l:number,r:number,n:number,s:number){
+      part(id+key,'terrazzo',(l+r)/2,y-.16,(n+s)/2,r-l,.32,s-n,true,1);
     }
-    for(let i=-3;i<=3;i++){
-      const dx=i*4.55;
-      part('back-mullion-'+side+'-'+i,'bronze',dx,7.65,-17.96,.17,14.65,.18,false,1);
+    slab('-west',-w,hole?-7:8.3,-d,d);
+    if(hole){
+      slab('-north',-7,7,-d,-7);
+      slab('-south',-7,7,7,d);
+      slab('-inner',7,8.3,-d,d);
     }
-    for(let i=1;i<=3;i++){
-      const dx=side*(4.3+i*3.8);
-      part('front-mullion-'+side+'-'+i,'blacksteel',dx,3.75,17.96,.16,6.8,.18,false,0);
+    slab('-outer',11.7,w,-d,d);
+    slab('-rear',8.3,11.7,-d,-8.7);
+    slab('',8.3,11.7,-5.3,d);
+  }
+  part('foundation','terrazzo',0,.06,0,36,.24,36,true,1);
+  deck('mezz-deck',7.2,17.4,17.4,true);
+  deck('observation-disk',59.2,16.8,15.8,false);
+  for(const side of [-1,1]){
+    panel('ground-'+side,side*17.9,7.1,0,.2,14,36);
+    panel('ground-south-'+(side===1?'right':'left'),side*10.9,7.1,17.9,14,14,.2);
+    part('portal-'+side,'marble',side*4.1,3.5,18.35,.48,7,1.1,true,1);
+    for(let j=-4;j<=4;j++){
+      const k=j*4.43;
+      part('pier-'+side+j,'cream',side*17.7,7,k,.52,14,.54,true,1);
+      if(side===1&&j===0)continue;
+      part('pilaster-'+side+j,'cream',k,7,side*17.7,.54,14,.52,true,1);
     }
-    part('side-transom-'+side,'bronze',side*17.97,7.1,0,.18,.16,35.0,false,1);
+    for(const axis of [0,1]){
+      const edge=side*7.12;
+      part('guard-'+side+axis,'glass',axis?edge:0,7.79,axis?0:edge,axis?.1:14,1.18,axis?14:.1,true);
+      part('handrail-'+side+axis,'bronze',axis?edge:0,8.4,axis?0:edge,axis?.14:14.3,.07,axis?14.3:.14,false);
+    }
+    panel('deck-east-'+side,side*16.7,62.65,0,.18,6.9,31.6);
+    panel('deck-north-'+side,0,62.65,side*15.7,33.5,6.9,.18);
+    for(let i=-5;i<=5;i++){
+      part('sky-fin-x'+side+i,'bronze',i*3.2,62.6,side*15.7,.09,6.8,.28,false,1);
+      part('sky-fin-z'+side+i,'bronze',side*16.7,62.6,i*3,.28,6.8,.09,false,1);
+    }
   }
-  for(let height of [6.9,14.75])
-    part('rear-transom-'+height,'bronze',0,height,-17.97,35,.14,.15,false,1);
-  // Recessed luminous entry threshold and etched brass paving direction.
-  part('entry-threshold','bronze',0,.205,17.28,7.8,.035,.16,false,0);
-  for(let i=0;i<7;i++)
-    part('entry-paving-'+i,'bronze',0,.209,15.9-i*2.0,1.8,.016,.065,false,0);
-
-  // Double-height lobby, refined columns and breathable atrium.
-  for(const sideX of [-1,1])for(const sideZ of [-1,1]){
-    part('outer-column-'+sideX+'-'+sideZ,'bronze',sideX*16.5,7.2,sideZ*16.5,.75,14.4,.75,true,1);
+  panel('north',0,7.1,-17.9,36,14,.2);
+  panel('portal-high',0,9.2,17.9,7.8,9.6,.2);
+  part('canopy','bronze',0,4.7,19.2,13,.25,4.4,true,1);
+  part('canopy-light','amber',0,4.55,21.2,12.5,.05,.1,false);
+  deck('ceiling',14.3,18,18,false);
+  part('roof','cream',0,66.3,0,34.2,.52,32.2,true,1);
+  for(let i=0;i<=14;i++){
+    const xx=-15.75+2.25*i;
+    part('ceiling-rib-'+i,'timber',xx,13.83,0,.19,.32,33,false,1);
+    part('top-rib-'+i,'timber',xx,65.89,0,.16,.31,31,false,1);
   }
-  for(const sx of [-1,1]){
-    part('atrium-column-'+sx,'blacksteel',sx*8.2,7.4,-6.6,.56,14.8,.56,true,1);
-  }
-  // Mezzanine forms a continuous walkable *ring*, with a central atrium.
-  // Top of slabs sits exactly at HALO_LEVELS[1].
+  // Elevator landing frames and glass shaft.
   for(const side of [-1,1]){
-    part('mezz-deck-x-'+side,'terrazzo',side*12.25,7.03,0,10.1,.34,34.6,true,1);
-    part('atrium-rail-x-'+side,'bronze',side*7.15,7.87,0,.18,1.48,13.35,true,0);
-    part('atrium-rail-z-'+side,'bronze',0,7.87,side*6.7,14.1,1.48,.18,true,0);
+    part('shaft-wall-'+side,'glass',10+side*1.63,31,-7,.13,62,3.35,true,1);
+    part('shaft-post-'+side,'bronze',10+side*1.62,31,-5.4,.17,62,.18,true,1);
+    part('shaft-jamb-'+side,'marble',10+side*1.36,31,-5.4,.51,62,.2,true,1);
   }
-  part('mezz-deck-front','terrazzo',0,7.03,12.0,14.4,.34,10.6,true,1);
-  part('mezz-deck-rear','terrazzo',0,7.03,-12.0,14.4,.34,10.6,true,1);
-  for(const side of [-1,1])for(let i=-6;i<=6;i+=2){
-    part('atrium-rail-post-'+side+'-'+i,'blacksteel',side*7.15,8.04,i,.18,1.8,.18,true,0);
+  part('shaft-rear','glass',10,31,-8.62,3.28,62,.14,true,1);
+  for(const [i,level] of HALO_LEVELS.entries()){
+    const y=level-base;
+    part('lift-header-'+i,'timber',10,y+3.26,-5.4,3.3,1.42,.21,true,1);
+    part('call-button-'+i,'bronze',11.34,y+1.2,-5.24,.21,.56,.08,false);
+    part('call-led-'+i,'amber',11.34,y+1.28,-5.19,.08,.08,.04,false);
   }
-  // Panoramic upper gallery. A genuine hollow ring of individually collidable
-  // glass panes; the central space is not physically filled.
-  part('observation-disk','terrazzo',0,16.02,0,28.5,.36,28.5,true,1,'cylinder');
-  const panes=20;
-  const radius=13.55;
-  for(let i=0;i<panes;i++){
-    const a=2*Math.PI*i/panes;
-    const dx=Math.sin(a)*radius,dz=Math.cos(a)*radius;
-    const yaw=a;
-    panel('sky-window-'+i,dx,20.72,dz,4.35,8.90,.22,yaw);
-    part('sky-mullion-'+i,'bronze',dx,20.72,dz,.14,8.90,.36,true,0,'box',yaw);
+  // Reception along the west wall, with working space behind the desk.
+  part('reception-counter','timber',-8.5,.75,6.1,6.8,1.14,1.08,true);
+  part('reception-top','marble',-8.5,1.35,6.1,7,.09,1.2,true);
+  part('reception-back','timber',-8.5,3,2.9,7.2,5.7,.26,true);
+  for(let i=0;i<21;i++)part('flute'+i,'bronze',-11.85+i*.335,2.96,3.06,.045,5.53,.1,false);
+  for(const xx of [-10.3,-6.7]){
+    part('terminal'+xx,'blacksteel',xx,1.63,6,.82,.47,.1,true);
+    part('stem'+xx,'bronze',xx,1.43,6,.08,.19,.1,false);
   }
-  part('sky-roof','blacksteel',0,25.52,0,29.6,.80,29.6,true,1,'cylinder');
-  part('sky-roof-cap','bronze',0,26.02,0,27.3,.14,27.3,true,1,'cylinder');
+  part('cafe-counter','timber',-11.7,.78,-7.2,8,1.2,1.15,true);
+  part('bar-top','marble',-11.7,1.42,-7.2,8.3,.09,1.35,true);
+  part('coffee-wall','timber',-11.7,2.6,-10.3,8.3,5,.29,true);
   for(let i=0;i<3;i++){
-    part('sky-ring-'+i,'cyan',0,16.25+i*4.1,0,27.8,.18,27.8,false,1,'cylinder');
+    part('shelf'+i,'bronze',-11.7,1.6+i*.73,-10,8,.065,.46,false);
+    for(let j=0;j<12;j++)part('jar'+i+'-'+j,j%3?'cream':'fabric',-15.2+j*.62,1.82+i*.73,-9.98,.26,.4,.26,false,0,'cylinder');
   }
-  // Elevator: all three landings are clear; this is a public, doorless
-  // panoramic lift with server-authorized floor transitions.
-  const ex=HALO_LIFT.x-x,ez=HALO_LIFT.z-z;
-  for(const sideX of [-1,1])for(const sideZ of [-1,1])
-    part('lift-rail-'+sideX+'-'+sideZ,'bronze',ex+sideX*1.45,8.7,ez+sideZ*1.45,.13,16.6,.13,true,0);
-  for(let floor=0;floor<3;floor++){
-    const high=HALO_LEVELS[floor]-base;
-    part('lift-pad-'+floor,'bronze',ex,high-.02,ez,2.75,.08,2.75,false,0);
-    part('lift-strip-'+floor,'cyan',ex,high+.03,ez+1.4,2.68,.06,.12,false,0);
+  for(let i=0;i<5;i++){
+    const xx=-14.7+i*1.5;
+    part('stool-leg'+i,'bronze',xx,.53,-5.75,.17,.7,.17,true,0,'cylinder');
+    part('stool'+i,'fabric',xx,.94,-5.75,.56,.13,.56,true,0,'cylinder');
+    part('cord'+i,'blacksteel',xx,4.91,-7.1,.03,4,.03,false);
+    part('orb'+i,'amber',xx,2.94,-7.1,.46,.46,.46,false,0,'sphere');
   }
-  part('lift-sign','screen',ex,3.35,ez-1.6,3.3,1.15,.13,false,0);
-  // Warm ceiling baffles and a generous illuminated soffit at the public foyer.
-  for(let i=0;i<14;i++){
-    const xx=-16.2+i*2.5;
-    part('soffit-baffle-'+i,'timber',xx,6.81,13.7,.27,.40,6.3,false,0);
-    if(i%2===0)
-      part('soffit-light-'+i,'amber',xx,6.49,13.7,.06,.075,5.8,false,0);
+  function sofa(key:string,xx:number,y:number,zz:number,side:number){
+    part(key,'fabric',xx,y+.34,zz,2.66,.54,1,true);
+    part(key+'-back','fabric',xx,y+.67,zz-.44*side,2.66,.73,.22,true);
+    for(const a of [-1,1])part(key+'-arm'+a,'timber',xx+a*1.28,y+.4,zz,.14,.8,1,true);
+    part(key+'-table','marble',xx,y+.41,zz+side*1.32,1.21,.09,.74,true);
+    part(key+'-leg','bronze',xx,y+.22,zz+side*1.32,.52,.42,.42,true);
   }
-  for(const side of [-1,1]){
-    part('floor-joint-eastwest-'+side,'bronze',side*11.3,.221,0,.038,.014,30,false,0);
-    part('floor-joint-frontback-'+side,'bronze',0,.221,side*11.3,30,.014,.038,false,0);
-    part('atrium-light-cove-'+side,'cyan',side*7.2,6.80,0,.10,.10,13.3,false,0);
-  }
-  // Reception / concierge station (left of the entry aisle).
-  part('reception-counter','timber',-8.4, .82,8.0,7.6,1.35,1.35,true);
-  part('reception-worktop','bronze',-8.4,1.57,8.0,8.0,.13,1.63,true);
-  for(let i=0;i<3;i++){
-    part('reception-terminal-'+i,'screen',-10.8+i*2.5,2.22,7.48,1.34,.85,.14,true);
-    part('reception-lamp-'+i,'amber',-10.8+i*2.5,3.0,7.48,.16,.6,.16,false);
-  }
-  part('reception-back','blacksteel',-8.4,2.5,14.5,9.5,4.8,.42,true);
-  part('reception-back-stripe','cyan',-8.4,3.1,14.2,8.8,.10,.13,false);
-  // Coffee bar and a physically separated service bay at the rear west side.
-  part('cafe-counter','timber',-11.7,.93,-7.2,8.0,1.58,1.12,true);
-  part('cafe-bar-top','marble',-11.7,1.74,-7.2,8.4,.15,1.5,true);
-  part('cafe-backwall','blacksteel',-16.4,2.50,-10.8,.56,4.7,11.9,true);
-  for(let i=0;i<4;i++){
-    part('cafe-stool-base-'+i,'bronze',-14.4+i*1.7,.55,-4.75,.65,1.05,.65,true,0,'cylinder');
-    part('cafe-stool-seat-'+i,'fabric',-14.4+i*1.7,1.13,-4.75,.83,.18,.83,true,0,'cylinder');
-  }
-  part('cafe-espresso','blacksteel',-12.1,2.07,-8.15,1.8,.6,.75,true);
-  part('cafe-espresso-lights','amber',-12.1,2.2,-7.77,1.4,.23,.1,false);
-  for(let j=0;j<4;j++){
-    part('cafe-pendant-'+j,'bronze',-14.4+j*1.75,4.55,-4.8,.14,2.8,.14,false);
-    part('cafe-pendant-glow-'+j,'amber',-14.4+j*1.75,3.1,-4.8,.66,.48,.66,false,0,'sphere');
-  }
-  // Walkable conversation lounge, modular upholstered furniture.
-  for(const [k,cx,cz,dir] of [
-    ['west',-9,1.0,0],['east',7,8.0,Math.PI],
-    ['north',0,-10.5,Math.PI/2]
-  ] as const){
-    part('lounge-sofa-'+k,'fabric',cx,.48,cz,3.8,.78,1.65,true,0,'box',dir);
-    part('lounge-back-'+k,'fabric',cx,.96,cz-.66,3.8,.95,.35,true,0,'box',dir);
-    part('lounge-table-'+k,'marble',cx,.65,cz+2.1,2.3,.10,1.35,true);
-    part('lounge-table-leg-'+k,'blacksteel',cx,.33,cz+2.1,.38,.66,.38,true);
-  }
-  // Hall centerpiece: touchable pedestal with suspended non-colliding artwork.
-  part('aurora-pedestal','marble',0,.56,0,3.15,1.0,3.15,true,0,'cylinder');
-  part('aurora-plinth','bronze',0,1.12,0,2.85,.12,2.85,true,0,'cylinder');
-  part('aurora-artcore','frosted',0,3.8,0,2.1,3.1,2.1,false,0,'sphere');
-  for(let i=0;i<3;i++){
-    part('aurora-orbit-'+i,'bronze',0,4.5+i*.45,0,4.3,.09,4.3,false,0,'cylinder');
-  }
-  // Planted islands with integrated lighting soften the large public atrium.
-  for(const [i,px,pz] of [[0,-13,12],[1,12,12],[2,14,-10]] as const){
-    part('lobby-planter-'+i,'marble',px,.50,pz,2.45,.80,2.45,true,0,'cylinder');
-    part('lobby-greenery-'+i,'plant',px,1.62,pz,2.25,1.86,2.25,false,0,'sphere');
-    part('planter-rim-'+i,'bronze',px,.92,pz,2.52,.12,2.52,false,0,'cylinder');
-    part('planter-glow-'+i,'amber',px,.98,pz,2.1,.065,2.1,false,0,'cylinder');
-  }
-  // Wayfinding, exhibit plinths and digital gallery.
-  for(const side of [-1,1]){
-    part('gallery-base-'+side,'marble',side*5.1,.65,-12.2,2.6,1.12,2.6,true);
-    part('gallery-glass-'+side,'frosted',side*5.1,2.02,-12.2,1.9,1.6,1.9,false,0,'cylinder');
-    part('gallery-highlight-'+side,'cyan',side*5.1,2.9,-12.2,.23,.24,.23,false,0);
-  }
-  // Large-format route boards and wayfinding that can be walked around.
-  part('wayfinding-kiosk-east','screen',12.8,2.15,6.0,1.65,2.95,.32,true);
-  part('wayfinding-kiosk-west','screen',-13.2,2.15,2.6,1.65,2.95,.32,true);
-  // Green wall, raised planter edges and columns in the mezzanine.
-  for(const side of [-1,1]){
-    part('mezz-planter-'+side,'timber',side*12.4,7.71,12.1,5.5,.93,1.35,true);
-    for(let i=0;i<6;i++)part('mezz-leaf-'+side+'-'+i,'plant',side*12.4-2.3+i*.89,8.45,12.1,.72,1.08,.75,false,0,'sphere');
-  }
-  part('mezz-communal','timber',-12.2,8.05,-5.8,6.4,.38,2.25,true);
-  for(let side of [-1,1])for(let i=0;i<3;i++){
-    part('mezz-chair-'+side+'-'+i,'fabric',-14.4+i*2.1,7.68,-5.8+side*2.1,1.0,.94,1.0,true);
-    part('mezz-back-'+side+'-'+i,'timber',-14.4+i*2.1,8.08,-5.8+side*2.55,1.0,.8,.15,true);
-  }
-  part('mezz-console','screen',13.8,8.6,7.2,2.2,1.8,.4,true);
-  part('mezz-counter','bronze',13.8,7.63,7.2,3.0,.30,1.4,true);
-  // Upper gallery / sky lounge: furnished panoramic destination, not a blank deck.
-  part('sky-reception','timber',0,16.8,7.1,5.1,1.1,1.2,true);
-  part('sky-reception-trim','bronze',0,17.4,7.1,5.4,.12,1.3,true);
-  part('sky-projector','blacksteel',0,18.7,-1.2,2.65,1.2,2.65,true,0,'cylinder');
-  part('sky-hologram','cyan',0,21.4,-1.2,1.6,3.3,1.6,false,0,'sphere');
-  for(let i=0;i<8;i++){
-    const a=2*Math.PI*(i+.25)/8;
-    const rx=Math.sin(a)*8.55,rz=Math.cos(a)*8.55;
-    const yaw=a;
-    part('sky-sofa-'+i,'fabric',rx,16.60,rz,2.5,.74,1.3,true,0,'box',yaw);
-    part('sky-sofa-back-'+i,'timber',rx,17.02,rz,.4,.72,.98,true,0,'box',yaw);
-    part('sky-table-'+i,'marble',Math.sin(a)*10.8,16.73,Math.cos(a)*10.8,.9,.15,.9,true,0,'cylinder');
-  }
-  for(const [i,px,pz] of [[0,-5,5],[1,6,5],[2,-6,-6],[3,5,-6]] as const){
-    part('sky-garden-'+i,'marble',px,16.72,pz,2.6,.9,2.6,true,0,'cylinder');
-    part('sky-tree-'+i,'plant',px,18.35,pz,2.65,2.8,2.65,false,0,'sphere');
-  }
-  for(let i=0;i<12;i++){
-    const a=i/12*2*Math.PI;
-    part('sky-suspended-light-'+i,'amber',Math.sin(a)*9.7,24.55,Math.cos(a)*9.7,.78,.4,.78,false,0,'sphere');
+  sofa('west',-12,.18,1,-1);sofa('east',10,.18,9,-1);
+  sofa('lounge',9,.18,3,1);sofa('mezz',-10,7.2,8,1);
+  for(let i=0;i<8;i++)sofa('sky-sofa-'+i,-12+8*(i%4),59.2,i<4?10:-11,i<4?-1:1);
+  for(const [i,xx,zz] of [[0,-13,12],[1,13,12],[2,-4,-9],[3,15,0],[4,-15,-1]]){
+    part('pot'+i,'marble',xx,.64,zz,1.35,.93,1.35,true,0,'cylinder');
+    for(let j=0;j<9;j++)part('frond'+i+'-'+j,'plant',xx+.47*Math.sin(j*2.4),1.52+j*.09,zz+.47*Math.cos(j*2.4),.53,1.32,.54,false,0,'sphere');
   }
   return parts;
 }

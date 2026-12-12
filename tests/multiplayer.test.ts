@@ -62,6 +62,16 @@ test('one role per account, replacement, safe spawn and outfit replication over 
     const snapshot=await waitFor(second,m=>m.type==='snapshot'&&m.online===2&&
       m.players.some(p=>p.name==='bob'&&p.appearance.body==='neon'));
     assert.equal(snapshot.type,'snapshot');
+    const clients=[second,third];
+    for(let i=2;i<10;i++)clients.push(await connect('visitor-'+i));
+    const states=await Promise.all(clients.map(c=>waitFor(c,m=>m.type==='snapshot'&&m.online===10)));
+    for(const m of states){
+      assert.ok(m.type==='snapshot' && m.players.length===10);
+      assert.deepEqual(m.cabin,{from:0,to:0,elapsed:0,duration:0});
+    }
+    // Inject a server-side trip and verify replication independently of the boarding tests.
+    physics.cabin={from:0,to:2,elapsed:0,duration:13};
+    await Promise.all(clients.map(c=>waitFor(c,m=>m.type==='snapshot'&&m.cabin.to===2&&m.cabin.elapsed>0)));
   }finally{
     for(const socket of sockets)socket.terminate();
     await new Promise<void>(resolve=>wss.close(()=>resolve()));

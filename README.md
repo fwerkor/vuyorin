@@ -2,7 +2,7 @@
 
 Browser-native, open-source, multiplayer world exploration. Three.js/WebGL, custom procedural environments, authoritative WebSocket server, and Auctor (account.fwerkor.com) OIDC SSO.
 
-> v0.1 is a playable experimental shared-world vertical slice, not a production-scale MMO.
+> Azure Coast is a multiplayer exploration build.
 
 ## Local development
 
@@ -13,6 +13,7 @@ npm ci
 npm run bake:world
 npm run assets:fetch
 npm run assets:architecture
+npm run assets:halo
 cp .env.example .env
 # Set PUBLIC_BASE_URL, OIDC_ISSUER, OIDC_CLIENT_ID in .env
 npm run dev
@@ -33,33 +34,26 @@ See [architecture](docs/architecture.md), [world streaming](docs/world-streaming
 ## License
 MIT for original code in this repository. **The external 几猫 HTML and its assets are not redistributed**, because no reuse license has been confirmed.
 
-### 0.2 runtime and assets
+### Azure Coast
 
-The world uses the Rapier WASM kinematic capsule controller on both the browser and authoritative server. The harbor layout, city buildings and street props share their visual and physical shape descriptions, while near-field trees/rocks have streaming physics. The renderer includes SMAA after bloom.
+The 3.936 km square world contains a 1,792 × 840 m urban terrace. The
+authoritative layout combines the original downtown parcel IDs with new
+coastal neighborhoods, foothills, a park and a mountain road. The city has
+932 building parcels, including the redesigned central landmarks. Cars are
+parked scenery. The seafront observation wheel is decorative.
 
-Three authored CC0 urban GLB prefabs are fetched by `npm run assets:fetch` at build time, SHA256 checked and served locally in production. Original author: Quaternius, *Downtown City MegaKit*. The 3D city footprint remains temporary; see `docs/world-streaming.md` for shortlisted licensed full-city maps and the planned collision-safe migration.
+Move with WASD, sprint with Shift and jump with Space. M opens a north-up
+district chart. Keys 1–9 select a destination. The arrow gives a direct
+bearing, so walk around obstacles using the streets. Sign-in is required.
+Previews such as /?showcase=coast&clean=1 and /?showcase=avenue&clean=1
+are fixed cameras.
 
-### Waterfront signature architecture
+Walk north from the promenade into the Aurelia hotel. The lift is in the
+rear right corner. Press E at the landing if the lift is away. Walk inside
+and press 1, 2 or 3 for the lobby, gallery or level 18 lounge. One server
+state controls all passengers, the landing doors and the cabin. Wait for
+arrival before requesting another trip. A blocked threshold prevents departure.
 
-An authored 18-landmark waterfront district replaces repetitive rectangular towers near the harbor with skybridges, spiraling arcologies, ring observatories, vertical gardens, transit superstructures and faceted data-vaults. The exact parcels and architectural solids are versioned in `shared/landmarks.ts`. The solid description creates both visible meshes and Rapier colliders; architectural texture maps are deterministically baked offline via `npm run assets:architecture` (Pillow). Landmark meshes are streamed as part of city chunks at three levels of detail. No third-party Cyberpunk 2077 game assets are used.
-
-### First furnished destination: HALO EXCHANGE
-
-HALO EXCHANGE (city parcel `0:-3`) is the first fully walkable, original
-building in the open-world prototype. Reach it from the public harbor gate by
-walking north through the downtown streets; the entrance faces south (toward
-the harbor). The public lobby contains reception, cafe, a holographic exhibit
-and seating, the elevated mezzanine contains garden and study furniture, and
-the rooftop sky lounge contains window seating, plants and a panoramic view.
-
-The elevator is located inside the right-hand portion of the lobby. Press
-**E** while in the lift to travel to the next level; movement is server
-authorized and visible as a smooth transition, not a client-only teleport.
-The architectural shapes, all solid furniture, floor supports, server
-colliders and client colliders are defined in `shared/halo.ts`.
-
-Textures are generated offline and can be rebuilt with
-`npm run assets:halo` (Python 3 + Pillow); this is included in CI. The
-scene is still a stylized playable environment, not a photogrammetric
-building. Other high-rise buildings remain exterior-only while individually
-authored interiors are developed.
+The immutable map tile requests carry the Azure cache key. Ship the freshly
+baked world, client and server together. Earlier builds of the client must
+be refreshed when the snapshot schema changes.

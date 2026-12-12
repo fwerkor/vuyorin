@@ -9,7 +9,7 @@ self.onmessage = async (event: MessageEvent<TerrainRequest>) => {
     const key=task.cx+'_'+task.cz;
     let bytes=cache.get(key);
     if(!bytes){
-      const resp=await fetch(`/world/v1/${key}.bin`,{cache:'force-cache'});
+      const resp=await fetch(`/world/v1/${key}.bin?map=azure1`,{cache:'force-cache'});
       if(!resp.ok)throw new Error('map asset HTTP '+resp.status);
       bytes=await resp.arrayBuffer();
       cache.set(key,bytes);

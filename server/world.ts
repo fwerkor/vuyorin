@@ -1,13 +1,14 @@
+import {advanceCabin,requestCabin} from '../shared/elevator.js';
 import WebSocket, { WebSocketServer } from 'ws';
 import type { Server as HTTPServer, IncomingMessage } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { SPAWN, wrapAngle } from '../shared/world.js';
-import { PhysicsRuntime, EYE_HEIGHT, groundHeight, type LiftTravel } from '../shared/physics.js';
+import { PhysicsRuntime, EYE_HEIGHT, groundHeight } from '../shared/physics.js';
 import { DEFAULT_APPEARANCE, validAppearance } from '../shared/appearance.js';
 import type { ClientInput, ClientMessage, PlayerState, ServerMessage } from '../shared/protocol.js';
 import { userFromRequest, type User } from './auth.js';
 
-interface Actor { socket: WebSocket; user: User; state: PlayerState; input: ClientInput; lastSeq: number; vy: number; grounded: boolean; jumpHeld: boolean; interactHeld:boolean; lift:LiftTravel|null; }
+interface Actor { socket: WebSocket; user: User; state: PlayerState; input: ClientInput; lastSeq: number; vy: number; grounded: boolean; jumpHeld: boolean; interactHeld:boolean; }
 const actors = new Map<string, Actor>();
 const DEFAULT_INPUT: ClientInput = { type: 'input', seq: 0, forward: 0, strafe: 0, yaw: 0, sprint: false, jump: false, interact:false };
 const TICK_MS = 50;
@@ -27,12 +28,12 @@ const send = (ws: WebSocket, msg: ServerMessage) => {
 };
 function integrate(a: Actor, dt: number, physics: PhysicsRuntime) {
   const m = a.input;
-  const motion = { x:a.state.x, y:a.state.y, z:a.state.z, vy:a.vy, grounded:a.grounded, jumpHeld:a.jumpHeld, interactHeld:a.interactHeld, lift:a.lift };
+  const motion = { x:a.state.x, y:a.state.y, z:a.state.z, vy:a.vy, grounded:a.grounded, jumpHeld:a.jumpHeld, interactHeld:a.interactHeld };
   physics.move(a.state.id,motion,m,dt);
   Object.assign(a.state,{x:motion.x,y:motion.y,z:motion.z});
   a.state.yaw=wrapAngle(m.yaw);
   a.vy=motion.vy;a.grounded=motion.grounded;a.jumpHeld=motion.jumpHeld;
-  a.interactHeld=!!motion.interactHeld;a.lift=motion.lift??null;
+  a.interactHeld=!!motion.interactHeld;
 }
 export function attachMultiplayer(server: HTTPServer, physics: PhysicsRuntime,
   authenticate: (req:IncomingMessage)=>User|null=userFromRequest): WebSocketServer {
@@ -68,7 +69,7 @@ export function attachMultiplayer(server: HTTPServer, physics: PhysicsRuntime,
       const cy=groundHeight(cx,cz)+EYE_HEIGHT;
       if(physics.canOccupy(cx,cy,cz)){spawnX=cx;spawnZ=cz;spawnY=cy;break;}
     }
-    const actor: Actor = { socket, user, state: { id, name: user.name, x: spawnX, y: spawnY, z: spawnZ, yaw: 0, appearance:{...DEFAULT_APPEARANCE} }, input: { ...DEFAULT_INPUT }, lastSeq: 0, vy: 0, grounded: true, jumpHeld: false, interactHeld:false, lift:null };
+    const actor: Actor = { socket, user, state: { id, name: user.name, x: spawnX, y: spawnY, z: spawnZ, yaw: 0, appearance:{...DEFAULT_APPEARANCE} }, input: { ...DEFAULT_INPUT }, lastSeq: 0, vy: 0, grounded: true, jumpHeld: false, interactHeld:false };
     actors.set(id, actor);
     activeByUser.set(user.id,id);
     physics.setActorPosition(id,actor.state);
@@ -76,7 +77,12 @@ export function attachMultiplayer(server: HTTPServer, physics: PhysicsRuntime,
     socket.on('message', data => {
       let msg: ClientMessage;
       try { msg = JSON.parse(data.toString()) as ClientMessage; } catch { socket.close(1003, 'invalid message'); return; }
-      if (validInput(msg)) {
+      if(actors.get(id)!==actor)return;
+      if(msg?.type==='floor' && Number.isInteger(msg.floor)){
+        if(physics.cabin.duration)return;
+        const feet=(a:Actor)=>({x:a.state.x,z:a.state.z,y:a.state.y-EYE_HEIGHT});
+        requestCabin(physics.cabin,feet(actor),msg.floor,[...actors.values()].map(feet));
+      }else if (validInput(msg)) {
         if (msg.seq <= actor.lastSeq) return;
         actor.lastSeq = msg.seq;
         actor.input = msg;
@@ -97,13 +103,14 @@ export function attachMultiplayer(server: HTTPServer, physics: PhysicsRuntime,
   let tick = 0;
   const timer = setInterval(() => {
     tick++;
+    advanceCabin(physics.cabin,TICK_MS/1000);
     physics.updateScenery([...actors.values()].map(a=>a.state));
     for (const actor of actors.values()) integrate(actor, TICK_MS / 1000, physics);
     physics.world.step();
     if (tick % 2 === 0) for (const actor of actors.values()) {
       const a = actor.state;
       const players = [...actors.values()].filter(b => (b.state.x - a.x) ** 2 + (b.state.z - a.z) ** 2 < MAX_VISIBLE_DISTANCE_SQ).map(b => b.state);
-      send(actor.socket, { type: 'snapshot', players, ack: actor.lastSeq, time: Date.now(), online: actors.size });
+      send(actor.socket, { type: 'snapshot', cabin:physics.cabin, players, ack: actor.lastSeq, time: Date.now(), online: actors.size });
     }
   }, TICK_MS);
   wss.on('close', () => clearInterval(timer));

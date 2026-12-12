@@ -1,9 +1,13 @@
+import {Guide} from './guide';
+import {HotelLift} from './halo-interior';
+import {inside,atLanding,advanceCabin,cabinPose,idleCabin} from '../shared/elevator';
+import {district,districts} from '../shared/atlas';
 import './style.css';
 import { GameWorld } from './world';
 import { AvatarPreview } from './avatar-preview';
 import { SPAWN, wrapAngle } from '../shared/world';
-import { PhysicsRuntime, groundHeight, EYE_HEIGHT, type LiftTravel } from '../shared/physics';
-import { HALO_LEVELS, haloLiftNearby, haloNextFloor } from '../shared/halo';
+import { PhysicsRuntime, groundHeight, EYE_HEIGHT } from '../shared/physics';
+import { HALO_LEVELS, haloFloorIndex } from '../shared/halo';
 import { DEFAULT_APPEARANCE, HEAD_STYLES, BODY_STYLES, PACK_STYLES, safeAppearance, type Appearance } from '../shared/appearance';
 import type { ClientInput, ServerMessage } from '../shared/protocol';
 import { isMoving, reconcileSelf, shouldSendInput } from '../shared/movement-sync';
@@ -32,8 +36,10 @@ let physics:PhysicsRuntime | null=null;
 let physicsLoading:Promise<PhysicsRuntime>|null=null;
 let loggedIn=false, started=false, selfId='', socket:WebSocket|null=null, seq=0;
 let accountId='',appearance:Appearance={...DEFAULT_APPEARANCE};
-let yaw=0, pitch=-.035, x=SPAWN.x, z=SPAWN.z, y=groundHeight(x,z)+1.7, vy=0, grounded=true, jumpHeld=false, interactHeld=false;
-let lift:LiftTravel|null=null;
+let yaw=0, pitch=.085, x=SPAWN.x, z=SPAWN.z, y=groundHeight(x,z)+1.7, vy=0, grounded=true, jumpHeld=false, interactHeld=false;
+const guide=new Guide();
+const elevator=new HotelLift(world.scene);
+const floorNames=['大堂 G','回廊 02','海景酒廊 18'];
 let lastFrame=performance.now(), lastInput=0, lastSent:ClientInput|null=null, stopSeq=0;
 const held=new Set<string>();
 const clamp=(v:number,a:number,b:number)=>Math.max(a,Math.min(b,v));
@@ -96,11 +102,12 @@ function connect(){
       physics?.syncRemoteActors(msg.players.filter(p=>p.id!==selfId));
     }
     else if(msg.type==='snapshot') {
+      physics!.cabin=msg.cabin;
       online.textContent=String(msg.online);
       const self=msg.players.find(p=>p.id===selfId);
       if(self){
         const m=input();
-        if(!lift){
+        if(!inside(x,z)||!msg.cabin.duration){
           const next=reconcileSelf({x,y,z},self,isMoving(m),msg.ack>=stopSeq,grounded);
           ({x,y,z}=next);
         }
@@ -111,9 +118,10 @@ function connect(){
   });
   connection.addEventListener('close',event=>{
     if(socket!==connection)return;
-    socket=null;lastSent=null;selfId='';lift=null;world.syncPlayers([],selfId);physics?.syncRemoteActors([]);
+    socket=null;lastSent=null;selfId='';world.syncPlayers([],selfId);physics?.syncRemoteActors([]);
     online.textContent='0';status.classList.remove('live');
     if(event.code===4009){
+      if(guide.visible)guide.toggle();
       started=false;held.clear();intro.classList.remove('hidden');hint.classList.remove('visible');
       introState.textContent='该账号已在另一窗口进入游戏。重新进入将接管另一窗口的角色。';
       enter.textContent='重新进入世界';
@@ -161,12 +169,23 @@ async function start(){
 }
 enter.addEventListener('click',start);
 canvas.addEventListener('click',()=>{if(started&&document.pointerLockElement!==canvas)canvas.requestPointerLock?.();});
-document.addEventListener('pointerlockchange',()=>{if(!started)return;if(document.pointerLockElement!==canvas){hint.textContent='点击画面恢复视角 · ESC 释放鼠标 · E 使用电梯';}else hint.textContent='W A S D 移动 · 鼠标环视 · SHIFT 奔跑 · 空格跳跃 · E 使用电梯';});
+let firstMotion=true;
+document.addEventListener('pointerlockchange',()=>{firstMotion=true;if(!started)return;if(document.pointerLockElement!==canvas){hint.textContent='点击画面恢复视角 · ESC 释放鼠标 · M 地图';}else hint.textContent='W A S D 移动 · 鼠标环视 · SHIFT 奔跑 · 空格跳跃 · M 地图';});
 document.addEventListener('mousemove',(e)=>{if(document.pointerLockElement!==canvas)return;
+  if(guide.visible)return;
+  if(firstMotion){firstMotion=false;if(Math.hypot(e.movementX,e.movementY)>75)return;}
   yaw=wrapAngle(yaw-e.movementX*.0024); pitch=clamp(pitch-e.movementY*.0023,-1.45,1.45);
 });
 document.addEventListener('keydown',e=>{
   if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();
+  if(started&&!e.repeat&&e.code==='KeyM'){releaseAllInputs();guide.toggle();return;}
+  if(guide.visible){if(!e.repeat)guide.choose(e.code);return;}
+  if(started && !e.repeat && socket?.readyState===WebSocket.OPEN){
+    const feet=y-EYE_HEIGHT;
+    const floor=inside(x,z)?['Digit1','Digit2','Digit3'].indexOf(e.code):
+      e.code==='KeyE'&&atLanding(x,z,feet)?haloFloorIndex(feet):-1;
+    if(floor>=0)socket.send(JSON.stringify({type:'floor',floor}));
+  }
   const added=!held.has(e.code);
   held.add(e.code);
   if(added)sendInput(performance.now(),true);
@@ -195,52 +214,54 @@ function frame(t:number){
   const dt=Math.min(.05,(t-lastFrame)/1000);lastFrame=t;
   if(started){
     const m=input();
-    const motion={x,y,z,vy,grounded,jumpHeld,interactHeld,lift};
+    const motion={x,y,z,vy,grounded,jumpHeld,interactHeld};
     physics!.updateScenery([{x,z}]);
+    advanceCabin(physics!.cabin,dt);
     physics!.move('local',motion,m,dt);
-    ({x,y,z,vy,grounded,jumpHeld,interactHeld,lift}=motion);
+    ({x,y,z,vy,grounded,jumpHeld,interactHeld}=motion);
     world.setView(x,y,z,yaw,pitch);
     const foot=y-EYE_HEIGHT;
-    const inLift=haloLiftNearby(x,z,foot);
-    cross.classList.toggle('visible',world.hasInteractionTarget(x,y,z)||inLift);
-    if(lift){
-      const pct=Math.round(100*lift.elapsed/lift.duration);
-      interactionHint.textContent='HALO 空中电梯运行中 · '+pct+'%';
+    const c=physics!.cabin;
+    const inLift=inside(x,z),landing=atLanding(x,z,foot);
+    cross.classList.toggle('visible',world.hasInteractionTarget(x,y,z)||inLift||landing);
+    if(landing||inLift){
+      const pose=cabinPose(c);
+      interactionHint.textContent=c.duration
+        ?(pose.door>0?(c.elapsed<1.2?'正在关门':'正在开门'):(c.to>c.from?'上行':'下行'))+' · '+floorNames[c.to]
+        :inLift?'选层　1 大堂　2 回廊　3 海景酒廊':haloFloorIndex(foot)===c.from?'请走入轿厢':'E 呼叫电梯';
       interactionHint.classList.add('visible');
-    }else if(inLift){
-      const next=haloNextFloor(foot);
-      interactionHint.textContent='E · HALO EXCHANGE 空中电梯 → '+['一层大厅','二层回廊','云端观景厅'][next];
-      interactionHint.classList.add('visible');
-    }else if(Math.hypot(x-28,z+140)<45){
-      interactionHint.textContent='HALO EXCHANGE · 正门位于南侧（面向港口）';
+    }else if(Math.hypot(x-28,z+140)<45 && foot<6){
+      interactionHint.textContent='奥瑞利亚酒店 · 南门进入，电梯在大堂右后方';
       interactionHint.classList.add('visible');
     }else interactionHint.classList.remove('visible');
     heading.textContent=`${['N','NE','E','SE','S','SW','W','NW'][Math.round((((-yaw%(2*Math.PI))+(2*Math.PI))%(2*Math.PI))/(Math.PI/4))%8]} ${String(Math.round(((-yaw%(2*Math.PI))+(2*Math.PI))%(2*Math.PI)*180/Math.PI)).padStart(3,'0')}°`;
     coords.textContent=String(Math.round(x))+' E · '+String(Math.round(z))+' N';
-    const distance=Math.round(Math.hypot(x-28,z+140));
-    destination.textContent=distance>25
-      ?'首座开放建筑 · HALO EXCHANGE · '+distance+' m'
-      :'HALO EXCHANGE · 可进入大厅 / 云端观景厅';
+
+    destination.textContent=districts[district(x,z)].name+'　·　'+guide.update(x,z,yaw,t)+'　 M 地图';
     sendInput(t);
   } else {
     // Public art-direction cameras never grant gameplay or server authority.
     const showcase=previewParameters.get('showcase');
-    if(showcase==='halo-inside'){
+    const views:Record<string,[number,number,number,number,number]>={
+      avenue:[28,5.4,-9,.025,.14],cotta:[-502,6,-156,-.44,.16],coast:[563,16,89,-.66,.16],
+      beach:[-459,7,44,2.28,.04],park:[421,6,-274,.12,.05],skyline:[-71,125,-410,-.61,-.16],ridge:[155,74,-1200,3.1,-.17],
+      bay:[-180,60,107,-.82,-.18],lift:[38,5.26,-141,0,0]
+    };
+    if(showcase&&views[showcase])world.setView(...views[showcase]);
+    else if(showcase==='halo-inside'){
       world.setView(28+Math.sin(t*.00012)*.45,HALO_LEVELS[0]+1.68,-125.8,
         Math.sin(t*.00012)*.06,-.075);
     }else if(showcase==='halo-sky'){
-      world.setView(28,HALO_LEVELS[2]+1.68,-143,.32,-.06);
+      world.setView(28,HALO_LEVELS[2]+1.68,-134,3.12,-.13);
     }else if(showcase==='halo'){
       world.setView(28+Math.sin(t*.00008)*1.7,9.4,-107.0,
         Math.sin(t*.00007)*.06,-.12);
     }else{
-      const orbit=t*.00010;
-      const x0=Math.sin(orbit)*2.8,z0=-23+Math.cos(orbit)*3.5;
-      const y0=groundHeight(x0,z0)+6.7;
-      world.setView(x0,y0,z0,Math.sin(orbit*.8)*.10,-.12);
+      world.setView(560+Math.sin(t*.00006)*8,14,94,-.59+Math.sin(t*.00006)*.07,.13);
     }
     interactionHint.classList.remove('visible');
   }
+  elevator.update(physics?.cabin??idleCabin(),world.camera.position.x,world.camera.position.z);
   world.render(dt);
   requestAnimationFrame(frame);
 }

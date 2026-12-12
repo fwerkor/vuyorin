@@ -1,3 +1,4 @@
+import {horizon} from './horizon';
 import * as THREE from 'three';
 import { CHUNK_SIZE } from '../shared/world';
 import { withinWorld, type TerrainRequest } from './terrain-data';
@@ -21,6 +22,7 @@ export class WorldStreamer {
   private failed=new Map<string,number>();
 
   constructor(private scene:THREE.Scene){
+    horizon(scene);
     if(typeof Worker!=='undefined'){
       this.worker=new Worker(new URL('./terrain.worker.ts',import.meta.url),{type:'module'});
       this.worker.onmessage=(event:MessageEvent<LoadedChunk|{key:string;error:string}>)=>{
@@ -28,7 +30,10 @@ export class WorldStreamer {
           this.pending.delete(event.data.key);
           this.failed.set(event.data.key,performance.now());
           console.warn('World chunk not available',event.data.key,event.data.error);
-        } else this.accept(event.data);
+        } else {
+          this.accept(event.data);
+          if(this.pending.size<4)this.pump();
+        }
       };
       this.worker.onerror=(e)=>{console.error('Terrain worker error',e.message);this.worker?.terminate();this.worker=null;this.pending.clear();};
     }
@@ -100,8 +105,12 @@ export class WorldStreamer {
   update(x:number,z:number,time:number) {
     this.frame++;
     this.needs(x,z);
-    if(time-this.lastRefresh<60)return;
+    if(time-this.lastRefresh<24)return;
     this.lastRefresh=time;
+    this.pump();
+  }
+  private pump(){
+    const time=performance.now();
     const cx=this.centerX,cz=this.centerZ;
     const tasks=[...this.wanted.values()].filter(r=>{
       const old=this.tiles.get(r.key);
@@ -112,11 +121,11 @@ export class WorldStreamer {
       const da=Math.hypot(a.cx-cx,a.cz-cz),db=Math.hypot(b.cx-cx,b.cz-cz);
       return da-db;
     });
-    const room=Math.max(0,3-this.pending.size);
+    const room=Math.max(0,7-this.pending.size);
     for(const task of tasks.slice(0,room)){
       this.pending.set(task.key,task);
       if(this.worker) this.worker.postMessage(task);
-      else fetch(`/world/v1/${task.cx}_${task.cz}.bin`)
+      else fetch(`/world/v1/${task.cx}_${task.cz}.bin?map=azure1`)
         .then(r=>{if(!r.ok)throw new Error('map asset '+r.status);return r.arrayBuffer();})
         .then(bytes=>this.accept(decodeTile(bytes,task)))
         .catch(e=>{this.pending.delete(task.key);this.failed.set(task.key,performance.now());console.warn(e);});
