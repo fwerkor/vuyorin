@@ -9,6 +9,8 @@ import { DEFAULT_APPEARANCE, validAppearance } from '../shared/appearance.js';
 import type { ClientInput, ClientMessage, PlayerState, ServerMessage } from '../shared/protocol.js';
 import { userFromRequest, type User } from './auth.js';
 
+import { DRIVER_TIMEOUT_MS } from '../shared/movement-sync.js';
+
 interface Actor { lastInputAt:number; socket: WebSocket; user: User; state: PlayerState; input: ClientInput; lastSeq: number; vy: number; grounded: boolean; jumpHeld: boolean; interactHeld:boolean; }
 const actors = new Map<string, Actor>();
 const DEFAULT_INPUT: ClientInput = { type: 'input', seq: 0, forward: 0, strafe: 0, yaw: 0, sprint: false, jump: false, interact:false };
@@ -83,7 +85,7 @@ export function attachMultiplayer(server: HTTPServer, physics: PhysicsRuntime,
       if(actors.get(id)!==actor)return;
       if(msg?.type==='vehicle'){
         if(garage.toggle(actor.state)){
-          actor.vy=0;actor.grounded=true;actor.jumpHeld=false;
+          actor.lastInputAt=Date.now();actor.vy=0;actor.grounded=true;actor.jumpHeld=false;
           actor.input={...DEFAULT_INPUT,yaw:actor.state.yaw};
         }else send(socket,{type:'error',message:actor.state.car===undefined?'请靠近空车，确保车门前没有遮挡':'请停稳并留出下车空间'});
       }else if(msg?.type==='floor' && Number.isInteger(msg.floor)){
@@ -117,7 +119,7 @@ export function attachMultiplayer(server: HTTPServer, physics: PhysicsRuntime,
     for (const actor of actors.values()){
       if(actor.state.car===undefined)integrate(actor,TICK_MS/1000,physics);
       else {
-        const stale=Date.now()-actor.lastInputAt>750;
+        const stale=Date.now()-actor.lastInputAt>DRIVER_TIMEOUT_MS;
         drivers.push({player:actor.state,input:stale?{...DEFAULT_INPUT,jump:true}:actor.input});
       }
     }

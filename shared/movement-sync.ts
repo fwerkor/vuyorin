@@ -1,4 +1,10 @@
-import type { ClientInput } from './protocol.js';
+import type { ClientInput, ServerMessage } from './protocol.js';
+
+export const DRIVER_TIMEOUT_MS = 750;
+
+export function welcomeSelf(message: Extract<ServerMessage, {type:'welcome'}>) {
+  return message.players.find(player => player.id === message.id);
+}
 
 export type InputCommand = Omit<ClientInput, 'seq'>;
 export interface Position3 { x: number; y: number; z: number }
@@ -9,7 +15,7 @@ export function isMoving(input: Pick<ClientInput, 'forward' | 'strafe'>): boolea
 
 /** Send a stop immediately, but do not spam identical idle input every render tick. */
 export function shouldSendInput(
-  current: InputCommand, previous: ClientInput | null, elapsedMs: number, urgent = false
+  current: InputCommand, previous: ClientInput | null, elapsedMs: number, urgent = false, driving = false
 ): boolean {
   if (!previous) return true;
   const controlsChanged = current.forward !== previous.forward || current.strafe !== previous.strafe ||
@@ -19,7 +25,8 @@ export function shouldSendInput(
   if (elapsedMs < 50) return false;
   if (controlsChanged || current.yaw !== previous.yaw) return true;
   if (isMoving(current) || current.jump) return true;
-  return elapsedMs >= 3000;
+  // Leave room for two missed heartbeats before the emergency brake.
+  return elapsedMs >= (driving ? DRIVER_TIMEOUT_MS / 3 : 3000);
 }
 
 /**

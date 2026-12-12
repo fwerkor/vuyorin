@@ -6,6 +6,7 @@ import test from 'node:test';
 import WebSocket from 'ws';
 import { PhysicsRuntime, PLAYER_RADIUS } from '../shared/physics.js';
 import { attachMultiplayer } from '../server/world.js';
+import { welcomeSelf } from '../shared/movement-sync.js';
 import type { ServerMessage } from '../shared/protocol.js';
 
 interface TestClient { socket:WebSocket; messages:ServerMessage[] }
@@ -55,6 +56,8 @@ test('one role per account, replacement, safe spawn and outfit replication over 
     assert.ok(bWelcome&&bWelcome.type==='welcome');
     assert.equal(bWelcome.players.length,2,'only two distinct accounts are visible');
     const [one,two]=bWelcome.players;
+    assert.equal(welcomeSelf(bWelcome),two);
+    assert.equal(two.id,bWelcome.id);
     assert.ok(Math.hypot(one.x-two.x,one.z-two.z)>=PLAYER_RADIUS*2,
       'distinct accounts must not spawn overlapping');
     const appearance={head:'wanderer',body:'neon',backpack:'reactor'};

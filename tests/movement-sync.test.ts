@@ -63,3 +63,9 @@ test('interaction E is forwarded immediately without movement and preserves idle
   assert.equal(shouldSendInput(pressed,original,51,false),true);
   assert.equal(shouldSendInput(original,pressed,4,true),true);
 });
+
+test('coasting drivers keep sending neutral input between brake timeouts',()=>{
+  assert.equal(shouldSendInput(stopped,stopped,249,false,true),false);
+  assert.equal(shouldSendInput(stopped,stopped,250,false,true),true);
+  assert.equal(shouldSendInput(stopped,{...stopped,jump:true},1,true,true),true);
+});

@@ -14,7 +14,7 @@ import { PhysicsRuntime, groundHeight, EYE_HEIGHT } from '../shared/physics';
 import { HALO_LEVELS, haloFloorIndex } from '../shared/halo';
 import { DEFAULT_APPEARANCE, HEAD_STYLES, BODY_STYLES, PACK_STYLES, safeAppearance, type Appearance } from '../shared/appearance';
 import type { ClientInput, ServerMessage } from '../shared/protocol';
-import { isMoving, reconcileSelf, shouldSendInput } from '../shared/movement-sync';
+import { isMoving, reconcileSelf, shouldSendInput, welcomeSelf } from '../shared/movement-sync';
 
 const canvas=document.getElementById('world') as HTMLCanvasElement;
 const world=new GameWorld(canvas);
@@ -106,7 +106,13 @@ function connect(){
     if(socket!==connection)return;
     let msg:ServerMessage;try{msg=JSON.parse(evt.data);}catch{return;}
     if(msg.type==='welcome'){
-      selfId=msg.id;world.syncPlayers(msg.players.filter(p=>p.car===undefined),selfId);
+      const self=welcomeSelf(msg);
+      if(!self){connection.close();return;}
+      selfId=msg.id;
+      ({x,y,z}=self);
+      vy=0;grounded=true;jumpHeld=false;interactHeld=false;
+      physics!.setActorPosition('local',self);
+      world.syncPlayers(msg.players.filter(p=>p.car===undefined),selfId);
       physics?.syncRemoteActors(msg.players.filter(p=>p.id!==selfId&&p.car===undefined));
     }
     else if(msg.type==='error')showToast(msg.message);
@@ -117,7 +123,7 @@ function connect(){
       online.textContent=String(msg.online);
       const self=msg.players.find(p=>p.id===selfId);
       if(self&&self.car!==driving){
-        driving=self.car;
+        driving=self.car;lastSent=null;
         ({x,y,z,yaw}=self);vy=0;pitch=.11;grounded=true;
         physics!.removeActor('local');releaseAllInputs();
       }
@@ -159,7 +165,7 @@ function input():ClientInput {
 function sendInput(now:number,urgent=false):void {
   if(socket?.readyState!==WebSocket.OPEN)return;
   const m=input();
-  if(!shouldSendInput(m,lastSent,now-lastInput,urgent))return;
+  if(!shouldSendInput(m,lastSent,now-lastInput,urgent,driving!==undefined))return;
   const packet:ClientInput={...m,seq:++seq};
   socket.send(JSON.stringify(packet));
   if(!isMoving(packet) && (!lastSent || isMoving(lastSent)))stopSeq=packet.seq;
