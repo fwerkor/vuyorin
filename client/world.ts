@@ -1,3 +1,4 @@
+import {asphalt,freight} from './dock';
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -51,8 +52,7 @@ export class GameWorld {
   private streamer: WorldStreamer;
   private avatars = new Map<string, Avatar>();
   private sun: THREE.DirectionalLight;
-  private rain: THREE.Points;
-  private rainPositions: Float32Array;
+
   private elapsed = 0;
   private useBloom = true;
   stats(){return this.streamer.stats();}
@@ -69,35 +69,35 @@ export class GameWorld {
     this.scene = new THREE.Scene();
     this.streamer = new WorldStreamer(this.scene);
     this.scene.background = new THREE.Color('#7e9aab');
-    this.scene.fog = new THREE.FogExp2('#7e98a7', .0016);
+    this.scene.fog = new THREE.FogExp2('#a9bdc9', .0024);
     this.camera = new THREE.PerspectiveCamera(71, innerWidth / innerHeight, .08, 3800);
     this.camera.position.set(SPAWN.x, terrainHeight(SPAWN.x, SPAWN.z) + 1.7, SPAWN.z);
     this.camera.rotation.order = 'YXZ';
     this.scene.add(new THREE.HemisphereLight('#c1ddfc', '#293b3a', 2.5));
     this.scene.add(new THREE.AmbientLight('#9babb6', .24));
-    const sun = new THREE.DirectionalLight('#ffcf9a', 3.3);
+    const sun = new THREE.DirectionalLight('#ffe1b9', 3.9);
     sun.position.set(-80, 130, -180); sun.target.position.set(0, 0, 0);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
-    sun.shadow.camera.left = -140; sun.shadow.camera.right = 140;
-    sun.shadow.camera.top = 140; sun.shadow.camera.bottom = -140;
+    sun.shadow.camera.left = -77; sun.shadow.camera.right = 77;
+    sun.shadow.camera.top = 77; sun.shadow.camera.bottom = -77;
     sun.shadow.camera.near = 10; sun.shadow.camera.far = 410;
     sun.shadow.bias = -.00013; sun.shadow.normalBias = .02;
     this.scene.add(sun, sun.target); this.sun = sun;
     const sky = new Sky();
     sky.scale.setScalar(3000);
     const uniforms = sky.material.uniforms;
-    uniforms.turbidity.value = 9;
-    uniforms.rayleigh.value = 2.1;
+    uniforms.turbidity.value = 3.2;
+    uniforms.rayleigh.value = 1.25;
     uniforms.mieCoefficient.value = .008;
     uniforms.mieDirectionalG.value = .87;
-    const sunDir = new THREE.Vector3(-.43, .27, -.83).normalize();
+    const sunDir = new THREE.Vector3(.72, .68, .46).normalize();
     uniforms.sunPosition.value.copy(sunDir.multiplyScalar(1200));
     this.scene.add(sky); this.sky = sky;
 
     const wtime = { value: 0 };
     const waterMaterial = new THREE.ShaderMaterial({
-      uniforms: { time: wtime, sunDirection: { value: new THREE.Vector3(-.43,.27,-.83).normalize() }, fogColor: { value: new THREE.Color('#829da8') }, cameraPos: { value: this.camera.position } },
+      uniforms: { time: wtime, sunDirection: { value: new THREE.Vector3(.72,.68,.46).normalize() }, fogColor: { value: new THREE.Color('#829da8') }, cameraPos: { value: this.camera.position } },
       vertexShader: `
         varying vec3 vWorld; varying vec2 vUv;
         void main() { vUv = uv; vec4 world = modelMatrix * vec4(position, 1.0);
@@ -129,16 +129,6 @@ export class GameWorld {
     water.rotation.x = -Math.PI / 2; water.position.y = SEA_LEVEL + .025;
     water.frustumCulled = false; this.scene.add(water); this.water = water;
     this.makeHarbor();
-    this.rainPositions = new Float32Array(1000*3);
-    for (let i = 0; i < this.rainPositions.length; i += 3) {
-      this.rainPositions[i] = (Math.random()-.5)*140;
-      this.rainPositions[i+1] = Math.random()*42;
-      this.rainPositions[i+2] = (Math.random()-.5)*140;
-    }
-    const rainG = new THREE.BufferGeometry();
-    rainG.setAttribute('position',new THREE.BufferAttribute(this.rainPositions,3));
-    this.rain = new THREE.Points(rainG,new THREE.PointsMaterial({ color:'#d6e5e8', size:.065, transparent:true, opacity:.23, depthWrite:false }));
-    this.scene.add(this.rain);
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene,this.camera));
     this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .27, .55, .84));
@@ -149,15 +139,17 @@ export class GameWorld {
   private makeHarbor() {
     const scene=new THREE.Group();this.scene.add(scene);
     const mat:Record<string,THREE.MeshStandardMaterial>={
-      walkway:new THREE.MeshStandardMaterial({color:'#1d3439',roughness:.24,metalness:.38}),
+      walkway:asphalt(),
       steel:new THREE.MeshStandardMaterial({color:'#53656b',metalness:.6,roughness:.43}),
       dark:new THREE.MeshStandardMaterial({color:'#23313b',metalness:.4,roughness:.5}),
       orange:new THREE.MeshStandardMaterial({color:'#d39b67',metalness:.35,roughness:.42,emissive:'#422211',emissiveIntensity:.15}),
       gold:new THREE.MeshStandardMaterial({color:'#ffd697',emissive:'#ff9b43',emissiveIntensity:2.4})
     };
     const cube=new THREE.BoxGeometry(1,1,1);
+    const cargo=[freight('#a34b32'),freight('#1c5963'),freight('#d47c29')];
     for(const shape of PORT_SHAPES){
-      const mesh=new THREE.Mesh(cube,mat[shape.material]);
+      const container=/^container-(?:stacked-)?(\d+)$/.exec(shape.id);
+      const mesh=new THREE.Mesh(cube,container?cargo[Number(container[1])%3]:mat[shape.material]);
       mesh.position.set(shape.x,shape.y,shape.z);mesh.scale.set(shape.w,shape.h,shape.d);
       mesh.castShadow=shape.material!=='walkway'&&shape.material!=='gold';
       mesh.receiveShadow=true;scene.add(mesh);
@@ -222,14 +214,10 @@ export class GameWorld {
     this.elapsed+=dt; this.waterTime.value=this.elapsed;
     const x=this.camera.position.x,z=this.camera.position.z;
     this.streamer.update(x,z,performance.now());
-    this.sun.position.set(x-80,130,z-180);
+    this.sun.position.set(x+144,136,z+92);
     this.sun.target.position.set(x,0,z);this.sun.target.updateMatrixWorld();
     this.sky.position.set(x,0,z);
     this.water.position.x=x;this.water.position.z=z;
-    this.rain.position.set(x,0,z);
-    const p=this.rainPositions;
-    for(let i=1;i<p.length;i+=3) {p[i]-=dt*26; if(p[i]<1) p[i]+=42;}
-    (this.rain.geometry.attributes.position as THREE.BufferAttribute).needsUpdate=true;
     for(const a of this.avatars.values()){
       a.mesh.position.lerp(a.target,remoteBlendFactor(
         a.mesh.position.distanceTo(a.target),dt,a.stableSnapshots>0));

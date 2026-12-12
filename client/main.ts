@@ -1,3 +1,5 @@
+import {Dock} from './dock';
+import {panels,fracture,clearToRestore,COOLDOWN,RESTORE} from '../shared/dock';
 import './style.css';
 import { GameWorld } from './world';
 import { AvatarPreview } from './avatar-preview';
@@ -10,6 +12,9 @@ import { isMoving, reconcileSelf, shouldSendInput } from '../shared/movement-syn
 
 const canvas=document.getElementById('world') as HTMLCanvasElement;
 const world=new GameWorld(canvas);
+const dock=new Dock(world.scene);
+let solo=false,broken=new Set<number>(),nextPulse=0,restoreAt=0,roundStart=0;
+const soloButton=document.getElementById('solo') as HTMLButtonElement;
 const previewParameters=new URLSearchParams(location.search);
 if(previewParameters.has('showcase') && previewParameters.get('clean')==='1')
   document.body.classList.add('showcase-clean');
@@ -91,7 +96,9 @@ function connect(){
   connection.addEventListener('message',(evt)=>{
     if(socket!==connection)return;
     let msg:ServerMessage;try{msg=JSON.parse(evt.data);}catch{return;}
-    if(msg.type==='welcome'){
+    if(msg.type==='dock'){
+      applyDock(msg.broken,msg.change);
+    }else if(msg.type==='welcome'){
       selfId=msg.id;world.syncPlayers(msg.players,selfId);
       physics?.syncRemoteActors(msg.players.filter(p=>p.id!==selfId));
     }
@@ -142,24 +149,57 @@ function sendInput(now:number,urgent=false):void {
   lastSent=packet;
   lastInput=now;
 }
-async function start(){
-  if(!loggedIn)return;
-  if(started)return;
-  enter.disabled=true;
+function applyDock(ids:number[],change:number[]){
+  const p=panels[change[0]];
+  if(!broken.size && ids.length)roundStart=performance.now();
+  if(ids.length===panels.length && change.length && roundStart)
+    showToast('港湾清空 · '+((performance.now()-roundStart)/1000).toFixed(1)+' 秒');
+  broken=new Set(ids);
+  physics!.syncDock(broken);
+  dock.sync(broken,change,p?Math.hypot(x-p.x,z-p.z):0);
+}
+function pulse(){
+  const now=performance.now();
+  if(!started||lift||now<nextPulse)return;
+  dock.unlock();
+  nextPulse=now+COOLDOWN;
+  if(solo){
+    const next=new Set(broken);
+    const ids=fracture(physics!.dockTarget({x,y,z},yaw,pitch),next);
+    if(ids.length){applyDock([...next],ids);restoreAt=now+RESTORE;}
+  }else if(socket?.readyState===WebSocket.OPEN){
+    socket.send(JSON.stringify({type:'pulse',yaw,pitch}));
+  }
+}
+async function start(local=false){
+  if(!local&&!loggedIn)return;
+  if(started||enter.disabled)return;
+  solo=local;
+  dock.unlock();
+  soloButton.disabled=enter.disabled=true;
   introState.textContent='正在启动共享物理世界...';
   try {
     physics=await (physicsLoading??=PhysicsRuntime.create());
+    await dock.init();
   } catch(error) {
     physicsLoading=null;
     console.error('Physics init failed',error);
     introState.textContent='物理引擎启动失败，请重试。';
-    showToast('物理引擎初始化失败，请刷新');enter.disabled=false;return;
+    showToast('物理引擎初始化失败，请刷新');soloButton.disabled=enter.disabled=false;return;
   }
-  enter.disabled=false;
+  soloButton.disabled=enter.disabled=false;
   started=true;intro.classList.add('hidden');hint.classList.add('visible');
-  connect();canvas.requestPointerLock?.();
+  if(solo){
+    status.textContent='单人试玩';online.textContent='—';
+    applyDock([],[]);
+    showToast('瞄准一层橱窗 · 左键或 F 拆除');
+  }else connect();
+  canvas.requestPointerLock?.()?.catch(()=>{});
+
 }
-enter.addEventListener('click',start);
+enter.addEventListener('click',()=>start());
+soloButton.addEventListener('click',()=>start(true));
+canvas.addEventListener('mousedown',e=>{if(e.button===0 && document.pointerLockElement===canvas)pulse();});
 canvas.addEventListener('click',()=>{if(started&&document.pointerLockElement!==canvas)canvas.requestPointerLock?.();});
 document.addEventListener('pointerlockchange',()=>{if(!started)return;if(document.pointerLockElement!==canvas){hint.textContent='点击画面恢复视角 · ESC 释放鼠标 · E 使用电梯';}else hint.textContent='W A S D 移动 · 鼠标环视 · SHIFT 奔跑 · 空格跳跃 · E 使用电梯';});
 document.addEventListener('mousemove',(e)=>{if(document.pointerLockElement!==canvas)return;
@@ -167,6 +207,7 @@ document.addEventListener('mousemove',(e)=>{if(document.pointerLockElement!==can
 });
 document.addEventListener('keydown',e=>{
   if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();
+  if(e.code==='KeyF'&&!e.repeat)pulse();
   const added=!held.has(e.code);
   held.add(e.code);
   if(added)sendInput(performance.now(),true);
@@ -190,7 +231,10 @@ async function checkAuth(){
     signin.hidden=false;
   }
 }
-void checkAuth();
+if(previewParameters.has('offline')){
+  introState.textContent='WASD 移动 · 鼠标环视 · 左键或 F 拆除';
+  status.textContent='本地试玩';
+}else void checkAuth();
 function frame(t:number){
   const dt=Math.min(.05,(t-lastFrame)/1000);lastFrame=t;
   if(started){
@@ -202,7 +246,12 @@ function frame(t:number){
     world.setView(x,y,z,yaw,pitch);
     const foot=y-EYE_HEIGHT;
     const inLift=haloLiftNearby(x,z,foot);
-    cross.classList.toggle('visible',world.hasInteractionTarget(x,y,z)||inLift);
+    const atDock=Math.hypot(x-27,z-32)<50;
+    if(solo && broken.size && t>=restoreAt && clearToRestore([{x,z}]))applyDock([],[]);
+    const target=atDock?physics!.dockTarget({x,y,z},yaw,pitch):-1;
+    cross.classList.toggle('visible',atDock||world.hasInteractionTarget(x,y,z)||inLift);
+    cross.classList.toggle('ready',target>=0 && t>=nextPulse);
+    dock.frame(dt,world.camera);
     if(lift){
       const pct=Math.round(100*lift.elapsed/lift.duration);
       interactionHint.textContent='HALO 空中电梯运行中 · '+pct+'%';
@@ -211,6 +260,9 @@ function frame(t:number){
       const next=haloNextFloor(foot);
       interactionHint.textContent='E · HALO EXCHANGE 空中电梯 → '+['一层大厅','二层回廊','云端观景厅'][next];
       interactionHint.classList.add('visible');
+    }else if(target>=0){
+      interactionHint.textContent='左键 / F　拆除　·　'+panels[target].name;
+      interactionHint.classList.add('visible');
     }else if(Math.hypot(x-28,z+140)<45){
       interactionHint.textContent='HALO EXCHANGE · 正门位于南侧（面向港口）';
       interactionHint.classList.add('visible');
@@ -218,14 +270,30 @@ function frame(t:number){
     heading.textContent=`${['N','NE','E','SE','S','SW','W','NW'][Math.round((((-yaw%(2*Math.PI))+(2*Math.PI))%(2*Math.PI))/(Math.PI/4))%8]} ${String(Math.round(((-yaw%(2*Math.PI))+(2*Math.PI))%(2*Math.PI)*180/Math.PI)).padStart(3,'0')}°`;
     coords.textContent=String(Math.round(x))+' E · '+String(Math.round(z))+' N';
     const distance=Math.round(Math.hypot(x-28,z+140));
-    destination.textContent=distance>25
+    let guide='';
+    if(atDock && broken.size && broken.size<panels.length){
+      let nearest=Infinity;
+      panels.forEach((p,i)=>{
+        if(broken.has(i))return;
+        const dist=Math.hypot(p.x-x,p.z-z);
+        if(dist>=nearest)return;
+        nearest=dist;
+        const turn=wrapAngle(Math.atan2(p.x-x,z-p.z)+yaw);
+        guide='　'+(Math.abs(turn)<.3?'↑':turn>0?'→':'←')+' '+p.name+' '+Math.ceil(dist)+' m';
+      });
+    }
+    destination.textContent=atDock
+      ?'港湾拆除　'+broken.size+' / '+panels.length+(broken.size===panels.length?'　完成': guide||'　·　F 拆除支撑')
+      :distance>25
       ?'首座开放建筑 · HALO EXCHANGE · '+distance+' m'
       :'HALO EXCHANGE · 可进入大厅 / 云端观景厅';
     sendInput(t);
   } else {
     // Public art-direction cameras never grant gameplay or server authority.
     const showcase=previewParameters.get('showcase');
-    if(showcase==='halo-inside'){
+    if(showcase==='dock'||!showcase){
+      world.setView(21.5+Math.sin(t*.00012)*1.3,6.15,46,.20,.18);
+    }else if(showcase==='halo-inside'){
       world.setView(28+Math.sin(t*.00012)*.45,HALO_LEVELS[0]+1.68,-125.8,
         Math.sin(t*.00012)*.06,-.075);
     }else if(showcase==='halo-sky'){

@@ -73,3 +73,8 @@
 #destination:before{content:'◈ ';color:#f0c47e}
 .showcase-clean #destination{display:none}
 @media(max-width:740px){#destination{right:15px;bottom:65px;font-size:11px}}
+
+#center-cross.visible{width:12px;height:12px;font-size:0;border:1.5px solid #fff;border-radius:50%;box-shadow:0 0 3px #102737;pointer-events:none}
+#center-cross.ready{border-color:#ffc155;background:#ffba44a8;box-shadow:0 0 12px #ffa333}
+#intro .actions{flex-wrap:wrap;gap:10px}
+#solo{cursor:pointer;color:#ffda9a;border:1px solid #e2ae64;background:#172a30e0}

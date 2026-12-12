@@ -63,3 +63,17 @@ Textures are generated offline and can be rebuilt with
 scene is still a stylized playable environment, not a photogrammetric
 building. Other high-rise buildings remain exterior-only while individually
 authored interiors are developed.
+
+### Breakwater · 港湾拆除
+
+Choose 单人试玩 to play locally, or sign in for the shared round. Move with WASD,
+look with the mouse, and use F or left click on the four waterfront storefronts.
+Remove a shop support to drop the whole bay. Follow the next storefront indicator
+to clear all 60 sections. After 15 seconds without a hit, the district rebuilds
+once everyone is clear of the walls.
+
+The server raycasts from the player and owns the broken sections. Joining clients
+receive current geometry without replaying old impacts. Rubble runs in a separate
+client Rapier world (240 bodies maximum) and never blocks movement. This challenge
+only affects the four marked storefronts. For a static build, open /?offline=1
+on a local HTTP server to skip the account check.
