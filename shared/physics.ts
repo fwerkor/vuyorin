@@ -1,12 +1,10 @@
+import {resort} from './resort.js';
 import {idleCabin,inside,cabinPose} from './elevator.js';
 import {fixtures,streetY,wheelFeet} from './boulevard.js';
 type RapierModule = typeof import('@dimforge/rapier3d-compat').default;
 let RAPIER: RapierModule;
 import type { ClientInput } from './protocol.js';
 import { BUILDINGS, sceneryForChunk } from './city.js';
-import { PORT_SHAPES } from './harbor.js';
-import { CITY_PROPS } from './city-furniture.js';
-import { landmarkSolids, landmarkFor } from './landmarks.js';
 import { haloInterior, haloSupportHeight, HALO_LIFT, isHalo } from './halo.js';
 import { CHUNK_SIZE, CITY_BASE, SEA_LEVEL, clampWorld, isCity, terrainHeight, wrapAngle } from './world.js';
 
@@ -42,6 +40,7 @@ export class PhysicsRuntime {
     this.controller.setMaxSlopeClimbAngle(.85);
     this.controller.enableAutostep(.32,.12,false);
     this.controller.enableSnapToGround(.3);
+    const vertices:number[]=[],indices:number[]=[];
     for(const b of BUILDINGS){
       if(isHalo(b)){
         for(const part of haloInterior(b)){
@@ -57,30 +56,25 @@ export class PhysicsRuntime {
           });
           this.world.createCollider(shape);
         }
-      } else if(landmarkFor(b)){
-        for(const shape of landmarkSolids(b)){
-          if(shape.kind==='box'){
-            const collider=RAPIER.ColliderDesc.cuboid(shape.w/2,shape.h/2,shape.d/2)
-              .setTranslation(shape.x,shape.y,shape.z);
-            if(shape.rotation)collider.setRotation({
-              x:0,y:Math.sin(shape.rotation/2),z:0,w:Math.cos(shape.rotation/2)
-            });
-            this.world.createCollider(collider);
-          }else{
-            this.world.createCollider(
-              RAPIER.ColliderDesc.cylinder(shape.h/2,shape.w/2)
-                .setTranslation(shape.x,shape.y,shape.z));
-          }
+      }else for(const ring of b.rings){
+        const start=vertices.length/3,n=ring.length/2;
+        for(let i=0;i<n;i++){
+          const x=ring[i*2],z=ring[i*2+1],a=start+i*2,c=start+((i+1)%n)*2;
+          vertices.push(x,CITY_BASE-.3,z,x,CITY_BASE+b.h,z);
+          indices.push(a,c,a+1,c,c+1,a+1);
         }
-      } else this.addBox(b.x,CITY_BASE+b.h/2,b.z,b.w,b.h,b.d);
+      }
+    }
+    this.world.createCollider(RAPIER.ColliderDesc.trimesh(new Float32Array(vertices),new Uint32Array(indices)));
+    for(const p of resort)if(p.solid){
+      const shape=p.round?RAPIER.ColliderDesc.cylinder(p.h/2,p.w/2):RAPIER.ColliderDesc.cuboid(p.w/2,p.h/2,p.d/2);
+      this.world.createCollider(shape.setTranslation(28+p.x,CITY_BASE+p.y,-140+p.z));
     }
     for(const p of wheelFeet)this.addBox(p.x,CITY_BASE+1.8,p.z,2.2,3.6,1.85);
-    for(const f of fixtures)this.addBox(f.x,streetY+f.h/2,f.z,f.w,f.h,f.d);
-    for(const p of PORT_SHAPES){
-      if(p.solid)this.addBox(p.x,p.y,p.z,p.w,p.h,p.d);
-    }
-    for(const p of CITY_PROPS){
-      if(p.solid)this.addBox(p.x,p.y,p.z,p.w,p.h,p.d);
+    for(const f of fixtures){
+      const shape=RAPIER.ColliderDesc.cuboid(f.w/2,f.h/2,f.d/2).setTranslation(f.x,streetY+f.h/2,f.z);
+      shape.setRotation({x:0,y:Math.sin(f.yaw/2),z:0,w:Math.cos(f.yaw/2)});
+      this.world.createCollider(shape);
     }
     this.world.step();
   }

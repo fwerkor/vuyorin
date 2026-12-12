@@ -169,7 +169,6 @@ function decorativeElements(group:THREE.Group,b:Building,lod:number):void{
       group.add(mesh);
     }
   }
-  sign(group,['A U R E L I A','HOTEL   /   SEAFRONT'],x,CITY_BASE+5.89,z+18.15,8.8,'#ffce85');
   sign(group,['A U R E L I A'],x-8.5,CITY_BASE+3.58,z+3.2,5.9,'#ffce85');
   sign(group,['CAFFÈ   LIDO'],x-11.7,CITY_BASE+4.23,z-10.08,5.45,'#ffce85');
   sign(group,['LOUNGE    18'],x,CITY_BASE+62.55,z-14.9,5.7,'#ffce85');

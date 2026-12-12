@@ -7,7 +7,7 @@ const base=new T.MeshStandardMaterial({roughness:.71});
 const leaf=new T.MeshStandardMaterial({side:T.DoubleSide,roughness:.95});
 const box=new T.BoxGeometry(),trunk=new T.CylinderGeometry(.14,.24,1,9);
 const wheel=new T.CylinderGeometry(.35,.35,.2,14).rotateZ(Math.PI/2);
-const crown=new T.IcosahedronGeometry(1,1);
+import {crown,leaves} from './foliage';
 function plume(){
   const xyz:number[]=[];
   for(let j=0;j<16;j++){
@@ -33,12 +33,15 @@ export function avenue(group:T.Group,cx:number,cz:number,lod:number){
   if(lod===2)return;
   const dummy=new T.Object3D();
   const batches=new Map<T.BufferGeometry,{m:T.Matrix4,c:T.Color}[]>();
+  let pivot={x:0,z:0,yaw:0};
   function put(g:T.BufferGeometry,color:string,x:number,y:number,z:number,w=1,h=1,d=1,yaw=0){
-    dummy.position.set(x,y+streetY,z);dummy.rotation.set(0,yaw,0);dummy.scale.set(w,h,d);dummy.updateMatrix();
+    const dx=x-pivot.x,dz=z-pivot.z,c=Math.cos(pivot.yaw),s=Math.sin(pivot.yaw);
+    dummy.position.set(pivot.x+c*dx+s*dz,y+streetY,pivot.z-s*dx+c*dz);dummy.rotation.set(0,yaw+pivot.yaw,0);dummy.scale.set(w,h,d);dummy.updateMatrix();
     if(!batches.has(g))batches.set(g,[]);
     batches.get(g)!.push({m:dummy.matrix.clone(),c:new T.Color(color)});
   }
   for(const f of fixturesAt(cx,cz)){
+    pivot=f;
     const {x,z,h,r,kind}=f;
     if(kind==='auto'){
       const color=colors[Math.floor(r*colors.length)];
@@ -63,21 +66,21 @@ export function avenue(group:T.Group,cx:number,cz:number,lod:number){
       put(box,'#fff0b7',x-1.23,5.93,z,.53,.12,.33);
     }else{
       put(trunk,'#715340',x,h*.5-.08,z,1,h+.2,1);
-      if(kind==='palm'&&!lod){
+      if(kind==='palm'){
         put(fronds,r>.45?'#467737':'#6d903f',x,h,z,.91,1,.91,r*6);
-        put(fronds,'#84a14a',x,h+.03,z,.63,1.15,.63,2+r*6);
+        if(!lod)put(fronds,'#84a14a',x,h+.03,z,.63,1.15,.63,2+r*6);
       }else{
         for(let i=0;i<(lod?1:6);i++){
-          const a=i*2.4,b=i?1.68:0;
+          const a=i*2.4,b=i?1.39:0;
           put(crown,['#456e37','#6c923d','#879e46','#517d38'][(i+Math.floor(r*4))%4],
-            x+b*Math.sin(a),h-1+(i?0:1.5),z+b*Math.cos(a),lod?3:1.96,2.05,lod?3:1.8,a);
+            x+b*Math.sin(a),h-.72+(i?hash2(i,r):1.5),z+b*Math.cos(a),lod?3:1.96,2.05,lod?3:1.8,a);
         }
       }
       if(!lod && z<0)put(box,'#374540',x,.015,z,1.14,.04,1.14);
     }
   }
   for(const [g,items] of batches){
-    const mesh=new T.InstancedMesh(g,g===fronds?leaf:base,items.length);
+    const mesh=new T.InstancedMesh(g,g===fronds?leaf:g===crown?leaves:base,items.length);
     items.forEach((p,i)=>{mesh.setMatrixAt(i,p.m);mesh.setColorAt(i,p.c);});
     mesh.castShadow=!lod;mesh.receiveShadow=true;group.add(mesh);
   }

@@ -2,7 +2,7 @@ import {WEST,EAST,NORTH,SOUTH,ridgeX,ridgeY,onRidge} from './atlas.js';
 export const WORLD_LIMIT = 1968;
 export const CHUNK_SIZE = 96;
 export const SEA_LEVEL = 0;
-export const SPAWN = { x: 28, z: -10 };
+export const SPAWN = { x: 28, z: -67 };
 export const CITY_BASE = 3.4;
 
 export function hash2(x: number, z: number): number {

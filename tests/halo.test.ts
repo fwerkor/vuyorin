@@ -120,12 +120,12 @@ test('lobby furniture, mezzanine railing and sky gallery are physical objects',a
   physics.free();
 });
 
-test('the original harbor has a public route north to the open building',async()=>{
+test('the palm plaza has a public route north to the open building',async()=>{
   const physics=await PhysicsRuntime.create();
-  const person=actor(28,20.5);
-  person.y=groundHeight(28,20.5)+EYE_HEIGHT;
+  const person=actor(28,-67);
+  person.y=groundHeight(28,-67)+EYE_HEIGHT;
   physics.updateScenery([person]);
-  for(let i=0;i<35;i++)physics.move('harbor-egress',person,move(1,0),.05);
-  assert.ok(person.z<18,'the north guardrail must not seal the public exit: '+person.z);
+  for(let i=0;i<35;i++)physics.move('plaza',person,move(1,0),.05);
+  assert.ok(person.z< -74,'path clear: '+person.z);
   physics.free();
 });

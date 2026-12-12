@@ -36,7 +36,7 @@ let physics:PhysicsRuntime | null=null;
 let physicsLoading:Promise<PhysicsRuntime>|null=null;
 let loggedIn=false, started=false, selfId='', socket:WebSocket|null=null, seq=0;
 let accountId='',appearance:Appearance={...DEFAULT_APPEARANCE};
-let yaw=0, pitch=.085, x=SPAWN.x, z=SPAWN.z, y=groundHeight(x,z)+1.7, vy=0, grounded=true, jumpHeld=false, interactHeld=false;
+let yaw=0, pitch=.27, x=SPAWN.x, z=SPAWN.z, y=groundHeight(x,z)+1.7, vy=0, grounded=true, jumpHeld=false, interactHeld=false;
 const guide=new Guide();
 const elevator=new HotelLift(world.scene);
 const floorNames=['大堂 G','回廊 02','海景酒廊 18'];
@@ -243,8 +243,10 @@ function frame(t:number){
     // Public art-direction cameras never grant gameplay or server authority.
     const showcase=previewParameters.get('showcase');
     const views:Record<string,[number,number,number,number,number]>={
-      avenue:[28,5.4,-9,.025,.14],cotta:[-502,6,-156,-.44,.16],coast:[563,16,89,-.66,.16],
-      beach:[-459,7,44,2.28,.04],park:[421,6,-274,.12,.05],skyline:[-71,125,-410,-.61,-.16],ridge:[155,74,-1200,3.1,-.17],
+      avenue:[28,5.32,-67,0,.27],cotta:[524,5.4,-733,.68,.24],
+      west:[-377.5,5.43,-558.5,.34,.28],station:[262,5.35,-724,1.48,.2],north:[-305,5.4,-1099,-.68,.19],
+      port:[-90,25,-29,-.84,.16],junction:[-217,7,-383,.34,.13],coast:[563,16,89,-.66,.16],
+      beach:[-459,7,44,2.28,.04],park:[421,6,-274,.12,.05],skyline:[130,178,-309,.99,-.255],ridge:[70,75,-1700,3.1,-.17],
       bay:[-180,60,107,-.82,-.18],lift:[38,5.26,-141,0,0]
     };
     if(showcase&&views[showcase])world.setView(...views[showcase]);
@@ -254,10 +256,10 @@ function frame(t:number){
     }else if(showcase==='halo-sky'){
       world.setView(28,HALO_LEVELS[2]+1.68,-134,3.12,-.13);
     }else if(showcase==='halo'){
-      world.setView(28+Math.sin(t*.00008)*1.7,9.4,-107.0,
-        Math.sin(t*.00007)*.06,-.12);
+      world.setView(28+Math.sin(t*.00008)*1.7,8,-58,
+        Math.sin(t*.00007)*.06,.34);
     }else{
-      world.setView(560+Math.sin(t*.00006)*8,14,94,-.59+Math.sin(t*.00006)*.07,.13);
+      world.setView(-76+Math.sin(t*.00006)*8,24,-18,-.72+Math.sin(t*.00006)*.04,.11);
     }
     interactionHint.classList.remove('visible');
   }

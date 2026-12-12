@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { BUILDINGS, sceneryForChunk } from '../shared/city.js';
-import { PORT_SHAPES } from '../shared/harbor.js';
+
 import { WORLD_LIMIT, CHUNK_SIZE, terrainHeight, terrainBiome } from '../shared/world.js';
 import { PhysicsRuntime, groundHeight, EYE_HEIGHT } from '../shared/physics.js';
 import { decodeTile } from '../client/terrain-binary.js';
@@ -52,32 +52,17 @@ test('baked terrain bytes decode at every LOD and agree with server-side height'
   });
 });
 
-test('Rapier colliders mirror ALL port meshes including railings and containers', async()=>{
+test('both ground-floor wings connect to the lobby',async()=>{
   const physics=await PhysicsRuntime.create();
-  const obstacles=PORT_SHAPES.filter(s=>s.solid);
-  assert.ok(obstacles.length>=50);
-  assert.equal(new Set(PORT_SHAPES.map(o=>o.id)).size,PORT_SHAPES.length);
-  assert.equal(PORT_SHAPES.filter(s=>/^container-\d+$/.test(s.id) && s.solid).length,8);
-  assert.ok(PORT_SHAPES.some(s=>s.id==='quay-guard-south' && s.solid));
-  assert.ok(PORT_SHAPES.some(s=>s.id==='quay-guard-north-left' && s.solid));
-  assert.ok(PORT_SHAPES.some(s=>s.id==='quay-guard-north-right' && s.solid));
-  const motion=(x:number,z:number)=>({x,z,y:groundHeight(x,z)+EYE_HEIGHT,vy:0,grounded:true,jumpHeld:false});
-  const input={type:'input' as const,seq:1,forward:0,strafe:1,yaw:0,sprint:true,jump:false,interact:false};
-  const box=motion(35,40.2);
-  physics.updateScenery([box]);
-  for(let i=0;i<80;i++)physics.move('box',box,input,.05);
-  // Container 5 is centred at (41, 40.2), width 7.3; the capsule must stay outside its west wall.
-  assert.ok(box.x<37.01 && box.x>36.5,'continuous sweep must stop outside the container wall');
-  const guard=motion(10,57);
-  physics.updateScenery([guard]);
-  for(let i=0;i<80;i++)physics.move('guard',guard,{...input,forward:1,strafe:0},.05);
-  assert.ok(guard.z>52.74 && guard.z<53,'quay guardrail cannot be crossed');
-  const slide=motion(18,44);
-  physics.updateScenery([slide]);
-  for(let i=0;i<35;i++)physics.move('slide',slide,{...input,forward:1,strafe:1},.05);
-  assert.ok(Math.hypot(slide.x-18,slide.z-44)>2,'characters can slide along obstacles');
-  physics.removeActor('box');physics.removeActor('guard');physics.removeActor('slide');
-  physics.free();
+  try{
+    for(const dir of [-1,1]){
+      const p={x:28+dir*14,z:-134.6,y:groundHeight(28,-134.6)+EYE_HEIGHT,vy:0,grounded:true,jumpHeld:false};
+      physics.updateScenery([p]);
+      for(let i=0;i<28;i++)physics.move('guest',p,{type:'input',seq:i,forward:0,strafe:dir,yaw:0,sprint:true,jump:false},.05);
+      assert.ok((p.x-28)*dir>20,JSON.stringify(p));
+      physics.removeActor('guest');
+    }
+  }finally{physics.free();}
 });
 
 test('Rapier blocks city buildings and applies hard world boundaries',async()=>{

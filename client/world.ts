@@ -1,5 +1,7 @@
+import {makeResort} from './resort';
 import {Seafront} from './coast';
-import {asphalt,freight} from './freight';
+import {Metropolis} from './metropolis';
+import {HDRLoader} from 'three/addons/loaders/HDRLoader.js';
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -13,7 +15,7 @@ import { safeAppearance } from '../shared/appearance';
 import { createAvatar, disposeAvatar } from './avatar';
 import { remoteBlendFactor } from '../shared/movement-sync';
 import { WorldStreamer } from './streamer';
-import { PORT_SHAPES } from '../shared/harbor';
+
 
 const CHUNK = 56;
 const RADIUS = 5;
@@ -50,6 +52,7 @@ export class GameWorld {
   private water: THREE.Mesh;
   private waterTime: { value: number };
   private shore:Seafront;
+  private metro:Metropolis;
   private sky: Sky;
   private streamer: WorldStreamer;
   private avatars = new Map<string, Avatar>();
@@ -76,7 +79,7 @@ export class GameWorld {
     this.camera = new THREE.PerspectiveCamera(71, innerWidth / innerHeight, .08, 3800);
     this.camera.position.set(SPAWN.x, terrainHeight(SPAWN.x, SPAWN.z) + 1.7, SPAWN.z);
     this.camera.rotation.order = 'YXZ';
-    this.scene.add(new THREE.HemisphereLight('#c1ddfc', '#293b3a', 2.5));
+    this.scene.add(new THREE.HemisphereLight('#c1ddfc', '#4b4541', 1.6));
     this.scene.add(new THREE.AmbientLight('#9babb6', .24));
     const sun = new THREE.DirectionalLight('#ffe1b9', 3.9);
     sun.position.set(-80, 130, -180); sun.target.position.set(0, 0, 0);
@@ -148,7 +151,14 @@ export class GameWorld {
     const water = new THREE.Mesh(new THREE.PlaneGeometry(4200,4200), waterMaterial);
     water.rotation.x = -Math.PI / 2; water.position.y = SEA_LEVEL + .025;
     water.frustumCulled = false; this.scene.add(water); this.water = water;
-    this.makeHarbor();
+    this.metro=new Metropolis(this.scene);
+    this.scene.add(makeResort(this.waterTime));
+    new HDRLoader().load('/royale/kloofendal_48d_partly_cloudy_puresky-hdri.hdr',env=>{
+      env.mapping=THREE.EquirectangularReflectionMapping;
+      this.scene.environment=env;this.scene.environmentIntensity=.46;
+      this.scene.background=env;this.scene.backgroundIntensity=.68;
+      this.sky.visible=false;
+    });
     this.shore=new Seafront(this.scene);
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene,this.camera));
@@ -156,33 +166,6 @@ export class GameWorld {
     this.composer.addPass(new SMAAPass());
     this.composer.addPass(new OutputPass());
     window.addEventListener('resize', () => this.resize());
-  }
-  private makeHarbor() {
-    const scene=new THREE.Group();this.scene.add(scene);
-    const mat:Record<string,THREE.MeshStandardMaterial>={
-      walkway:asphalt(),
-      steel:new THREE.MeshStandardMaterial({color:'#53656b',metalness:.6,roughness:.43}),
-      dark:new THREE.MeshStandardMaterial({color:'#23313b',metalness:.4,roughness:.5}),
-      orange:new THREE.MeshStandardMaterial({color:'#d39b67',metalness:.35,roughness:.42,emissive:'#422211',emissiveIntensity:.15}),
-      gold:new THREE.MeshStandardMaterial({color:'#ffd697',emissive:'#ff9b43',emissiveIntensity:2.4})
-    };
-    const cube=new THREE.BoxGeometry(1,1,1);
-    const cargo=[freight('#a34b32'),freight('#1c5963'),freight('#d47c29')];
-    for(const shape of PORT_SHAPES){
-      const container=/^container-(?:stacked-)?(\d+)$/.exec(shape.id);
-      const mesh=new THREE.Mesh(cube,container?cargo[Number(container[1])%3]:mat[shape.material]);
-      mesh.position.set(shape.x,shape.y,shape.z);mesh.scale.set(shape.w,shape.h,shape.d);
-      mesh.castShadow=shape.material!=='walkway'&&shape.material!=='gold';
-      mesh.receiveShadow=true;scene.add(mesh);
-    }
-    const lamp=new THREE.PointLight('#ffb96c',35,70,2);
-    lamp.position.set(92,25.5,4);scene.add(lamp);
-    const lens=new THREE.Mesh(new THREE.SphereGeometry(1.35,16,12),mat.gold);
-    lens.position.copy(lamp.position);scene.add(lens);
-    for(let i=0;i<10;i++){
-      const point=new THREE.PointLight('#ffba68',1.4,22);
-      point.position.set(-29+i*10,12.5,52);scene.add(point);
-    }
   }
   hasInteractionTarget(x:number,y:number,z:number):boolean {
     // Reticle is contextual: other players are the only nearby potential target in v0.1.
@@ -235,6 +218,7 @@ export class GameWorld {
     this.shore.update(this.elapsed);
     this.elapsed+=dt; this.waterTime.value=this.elapsed;
     const x=this.camera.position.x,z=this.camera.position.z;
+    this.metro.update(x,z);
     this.streamer.update(x,z,performance.now());
     // Keep the shadow camera fixed between refreshes to avoid sliding shadows.
     const loaded=this.streamer.stats().loaded;

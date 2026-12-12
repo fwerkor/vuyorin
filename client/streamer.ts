@@ -125,7 +125,7 @@ export class WorldStreamer {
     for(const task of tasks.slice(0,room)){
       this.pending.set(task.key,task);
       if(this.worker) this.worker.postMessage(task);
-      else fetch(`/world/v1/${task.cx}_${task.cz}.bin?map=azure1`)
+      else fetch(`/world/v1/${task.cx}_${task.cz}.bin?map=royale1`)
         .then(r=>{if(!r.ok)throw new Error('map asset '+r.status);return r.arrayBuffer();})
         .then(bytes=>this.accept(decodeTile(bytes,task)))
         .catch(e=>{this.pending.delete(task.key);this.failed.set(task.key,performance.now());console.warn(e);});

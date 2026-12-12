@@ -2,11 +2,11 @@
 
 Browser-native, open-source, multiplayer world exploration. Three.js/WebGL, custom procedural environments, authoritative WebSocket server, and Auctor (account.fwerkor.com) OIDC SSO.
 
-> Azure Coast is a multiplayer exploration build.
+> Port Royale is a multiplayer exploration build.
 
 ## Local development
 
-Requirements: Node.js 20+ (Node 18 works for the currently pinned Vite 5 toolchain).
+Requirements: Node.js 22+.
 
 ```sh
 npm ci
@@ -34,13 +34,14 @@ See [architecture](docs/architecture.md), [world streaming](docs/world-streaming
 ## License
 MIT for original code in this repository. **The external 几猫 HTML and its assets are not redistributed**, because no reuse license has been confirmed.
 
-### Azure Coast
+### Port Royale
 
-The 3.936 km square world contains a 1,792 × 840 m urban terrace. The
-authoritative layout combines the original downtown parcel IDs with new
-coastal neighborhoods, foothills, a park and a mountain road. The city has
-932 building parcels, including the redesigned central landmarks. Cars are
-parked scenery. The seafront observation wheel is decorative.
+The 3.936 km square world contains a 2,176 × 1,300 m urban terrace.
+The city uses adapted Tokyo Shinjuku building meshes, textures and road
+geometry from MLIT Project PLATEAU. The coastline, hotel grounds and
+coastal arterial are fictional. See [data credits](client/public/royale/credits.html)
+and [asset pipeline](docs/world-streaming.md). Parked cars and the observation
+wheel are scenery. Only the hotel has accessible interiors.
 
 Move with WASD, sprint with Shift and jump with Space. M opens a north-up
 district chart. Keys 1–9 select a destination. The arrow gives a direct
@@ -54,6 +55,6 @@ and press 1, 2 or 3 for the lobby, gallery or level 18 lounge. One server
 state controls all passengers, the landing doors and the cabin. Wait for
 arrival before requesting another trip. A blocked threshold prevents departure.
 
-The immutable map tile requests carry the Azure cache key. Ship the freshly
+The immutable map tile requests carry the royale1 cache key. Ship the freshly
 baked world, client and server together. Earlier builds of the client must
 be refreshed when the snapshot schema changes.

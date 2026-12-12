@@ -81,12 +81,14 @@ export function haloInterior(b:Building):readonly HaloPart[] {
   deck('mezz-deck',7.2,17.4,17.4,true);
   deck('observation-disk',59.2,16.8,15.8,false);
   for(const side of [-1,1]){
-    panel('ground-'+side,side*17.9,7.1,0,.2,14,36);
+    panel('ground-'+side,side*17.9,7.1,-7.9,.2,14,20.2);
+    panel('ground-front-'+side,side*17.9,7.1,13.3,.2,14,9.4);
+    panel('gallery-'+side,side*17.9,10.56,5.4,.2,6.88,6.4);
     panel('ground-south-'+(side===1?'right':'left'),side*10.9,7.1,17.9,14,14,.2);
     part('portal-'+side,'marble',side*4.1,3.5,18.35,.48,7,1.1,true,1);
     for(let j=-4;j<=4;j++){
       const k=j*4.43;
-      part('pier-'+side+j,'cream',side*17.7,7,k,.52,14,.54,true,1);
+      if(j!==1)part('pier-'+side+j,'cream',side*17.7,7,k,.52,14,.54,true,1);
       if(side===1&&j===0)continue;
       part('pilaster-'+side+j,'cream',k,7,side*17.7,.54,14,.52,true,1);
     }
@@ -104,8 +106,8 @@ export function haloInterior(b:Building):readonly HaloPart[] {
   }
   panel('north',0,7.1,-17.9,36,14,.2);
   panel('portal-high',0,9.2,17.9,7.8,9.6,.2);
-  part('canopy','bronze',0,4.7,19.2,13,.25,4.4,true,1);
-  part('canopy-light','amber',0,4.55,21.2,12.5,.05,.1,false);
+
+
   deck('ceiling',14.3,18,18,false);
   part('roof','cream',0,66.3,0,34.2,.52,32.2,true,1);
   for(let i=0;i<=14;i++){

@@ -1,0 +1,12 @@
+{
+  "datasets": [
+    {
+      "id": "13104_bldg_lod2",
+      "url": "https://assets.cms.plateau.reearth.io/assets/00/bed0bd-f882-4cde-b942-21d0f8d2ddc2/13104_shinjuku-ku_pref_2025_citygml_1_op_bldg_3dtiles_13104_shinjuku-ku_lod2/tileset.json"
+    },
+    {
+      "id": "13104_tran_lod1",
+      "url": "https://assets.cms.plateau.reearth.io/assets/08/751798-019e-4e74-b127-fc6d9c7c6aa9/13104_shinjuku-ku_pref_2025_citygml_1_op_tran_mvt_lod1/{z}/{x}/{y}.mvt"
+    }
+  ]
+}
