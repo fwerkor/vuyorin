@@ -10,9 +10,10 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { clampWorld, hash2, SEA_LEVEL, SPAWN, terrainHeight } from '../shared/world';
+import {LAKE,nearestLandmark} from '../shared/frontier';
 import type { PlayerState } from '../shared/protocol';
 import { safeAppearance } from '../shared/appearance';
-import { createAvatar, disposeAvatar } from './avatar';
+import { createAvatar, disposeAvatar, animateAvatar } from './avatar';
 import { remoteBlendFactor } from '../shared/movement-sync';
 import { WorldStreamer } from './streamer';
 
@@ -58,29 +59,50 @@ export class GameWorld {
   private sun: THREE.DirectionalLight;
 
   private elapsed = 0;
+  private quality=1;
+  private frameTime=16;
+  private qualityClock=0;
+  private lastQualityChange=0;
+  private adaptive=true;
+  private lastRegion='';
+  private regionElement=document.getElementById('region')!;
+  private performanceElement=document.getElementById('performance')!;
 
-  stats(){return this.streamer.stats();}
+  stats(){return {...this.streamer.stats(),drawCalls:this.renderer.info.render.calls,triangles:this.renderer.info.render.triangles,pixelRatio:this.renderer.getPixelRatio()};}
+  setQuality(value:string){
+    this.adaptive=value==='auto';
+    const q=value==='low'?.60:value==='high'?1.4:1;
+    this.quality=q;this.applyResolution();
+    document.getElementById('quality')!.setAttribute('aria-label',`画质：${value==='auto'?'自动':value==='low'?'流畅':value==='high'?'精细':'均衡'}`);
+  }
+  private applyResolution(){
+    const ratio=Math.min(devicePixelRatio,1.5)*this.quality;
+    this.renderer.setPixelRatio(ratio);this.composer.setPixelRatio(ratio);
+    this.composer.setSize(innerWidth,innerHeight);
+  }
 
   constructor(canvas: HTMLCanvasElement) {
+    if(import.meta.env.DEV)(window as unknown as {__world:GameWorld;__THREE:typeof THREE}).__world=this,
+      (window as unknown as {__THREE:typeof THREE}).__THREE=THREE;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', alpha: false });
-    this.renderer.setPixelRatio(Math.min(1.5, devicePixelRatio));
+    this.renderer.setPixelRatio(Math.min(1, devicePixelRatio));
     this.renderer.setSize(innerWidth, innerHeight);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = .91;
+    this.renderer.toneMappingExposure = .86;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.autoUpdate=false;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.scene = new THREE.Scene();
     this.streamer = new WorldStreamer(this.scene);
     this.scene.background = new THREE.Color('#7e9aab');
-    this.scene.fog = new THREE.FogExp2('#a9bdc9', .00145);
-    this.camera = new THREE.PerspectiveCamera(71, innerWidth / innerHeight, .08, 3800);
+    this.scene.fog = new THREE.FogExp2('#a9bdc9', .00072);
+    this.camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, .08, 12500);
     this.camera.position.set(SPAWN.x, terrainHeight(SPAWN.x, SPAWN.z) + 1.7, SPAWN.z);
     this.camera.rotation.order = 'YXZ';
-    this.scene.add(new THREE.HemisphereLight('#c1ddfc', '#4b4541', 1.6));
-    this.scene.add(new THREE.AmbientLight('#9babb6', .24));
-    const sun = new THREE.DirectionalLight('#ffe1b9', 3.9);
+    this.scene.add(new THREE.HemisphereLight('#b8d5ef', '#514735', 1.12));
+    this.scene.add(new THREE.AmbientLight('#9babb6', .13));
+    const sun = new THREE.DirectionalLight('#ffe0ae', 2.85);
     sun.position.set(-80, 130, -180); sun.target.position.set(0, 0, 0);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
@@ -90,11 +112,11 @@ export class GameWorld {
     sun.shadow.bias = -.00013; sun.shadow.normalBias = .02;
     this.scene.add(sun, sun.target); this.sun = sun;
     const sky = new Sky();
-    sky.scale.setScalar(3000);
+    sky.scale.setScalar(10000);
     const uniforms = sky.material.uniforms;
-    uniforms.turbidity.value = 3.2;
-    uniforms.rayleigh.value = 2.3;
-    uniforms.mieCoefficient.value = .008;
+    uniforms.turbidity.value = 4.8;
+    uniforms.rayleigh.value = 1.65;
+    uniforms.mieCoefficient.value = .0045;
     uniforms.mieDirectionalG.value = .87;
     const sunDir = new THREE.Vector3(.72, .68, .46).normalize();
     uniforms.sunPosition.value.copy(sunDir.multiplyScalar(1200));
@@ -109,9 +131,9 @@ export class GameWorld {
         vec3 ray=normalize(vWorldPosition-cameraPosition);
         vec2 cloudUV=ray.xz/max(.045,ray.y)*2.5;
         float v=0.,amp=.52;
-        for(int i=0;i<6;i++){v+=amp*skyNoise(cloudUV);cloudUV=mat2(1.65,1.12,-1.12,1.65)*cloudUV;amp*=.54;}
-        float clouds=smoothstep(.48,.81,v)*smoothstep(.02,.24,ray.y);
-        gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(.08,.33,.71),.55*smoothstep(.02,.6,ray.y));
+        for(int i=0;i<4;i++){v+=amp*skyNoise(cloudUV);cloudUV=mat2(1.65,1.12,-1.12,1.65)*cloudUV;amp*=.54;}
+        float clouds=smoothstep(.49,.79,v)*smoothstep(.025,.26,ray.y);
+        gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(.13,.32,.54),.34*smoothstep(.02,.6,ray.y));
         gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(1.4,1.42,1.5)*(.45+v),clouds);
         #include <tonemapping_fragment>`);
     };
@@ -136,10 +158,10 @@ export class GameWorld {
           vec3 n = normalize(vec3(-d.x*.9,1.,-d.y*.9));
           vec3 V = normalize(cameraPos-vWorld);
           float fresnel = pow(1.0-max(dot(n,V),0.0), 4.0);
-          vec3 refl = mix(vec3(.09,.21,.26),vec3(.57,.68,.72), max(0.,n.y*.55+fresnel*.65));
+          vec3 refl = mix(vec3(.035,.16,.22),vec3(.24,.46,.55), max(0.,n.y*.28+fresnel*.50));
           float sparkle = pow(max(dot(reflect(-normalize(sunDirection),n),V), 0.), 230.);
           float foam = smoothstep(.63,.78,abs(h))*.14;
-          vec3 color = mix(vec3(.025,.12,.15), refl, .48 + fresnel*.4) + vec3(1.0,.68,.38)*sparkle*2.3 + foam;
+          vec3 color = mix(vec3(.018,.095,.12), refl, .30 + fresnel*.4) + vec3(1.0,.68,.38)*sparkle*1.8 + foam*.28;
           float dist = length(cameraPos-vWorld);
           color = mix(color,fogColor,1.-exp(-dist*.0026));
           gl_FragColor = vec4(color,1.);
@@ -147,9 +169,14 @@ export class GameWorld {
       side: THREE.DoubleSide, depthWrite: true
     });
     this.waterTime = wtime;
-    const water = new THREE.Mesh(new THREE.PlaneGeometry(4200,4200), waterMaterial);
+    const water = new THREE.Mesh(new THREE.PlaneGeometry(14000,14000), waterMaterial);
     water.rotation.x = -Math.PI / 2; water.position.y = SEA_LEVEL + .025;
     water.frustumCulled = false; this.scene.add(water); this.water = water;
+    // The sea belongs to Azure Coast only. It must never cover the high continental watershed.
+    water.scale.set(.34,.26,1);water.position.set(0,SEA_LEVEL+.025,2100);
+    const lake=new THREE.Mesh(new THREE.CircleGeometry(1,128),waterMaterial);
+    lake.rotation.x=-Math.PI/2;lake.scale.set(LAKE.rx,LAKE.rz,1);
+    lake.position.set(LAKE.x,LAKE.y,LAKE.z);this.scene.add(lake);
     buildCity(this.scene);
     this.scene.add(makeResort(this.waterTime));
     const pmrem=new THREE.PMREMGenerator(this.renderer);
@@ -169,7 +196,7 @@ export class GameWorld {
     this.composer=new EffectComposer(this.renderer,target);
     this.composer.setPixelRatio(this.renderer.getPixelRatio());
     this.composer.addPass(new RenderPass(this.scene,this.camera));
-    this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .27, .55, .84));
+    this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .15, .42, .93));
     this.composer.addPass(new OutputPass());
     this.composer.addPass(new FXAAPass());
     window.addEventListener('resize', () => this.resize());
@@ -224,24 +251,39 @@ export class GameWorld {
   render(dt:number) {
     this.shore.update(this.elapsed);
     this.elapsed+=dt; this.waterTime.value=this.elapsed;
+    this.frameTime=this.frameTime*.95+Math.min(dt*1000,100)*.05;
+    this.qualityClock+=dt;
+    if(this.qualityClock>2){
+      this.qualityClock=0;
+      this.performanceElement.textContent=`${Math.round(1000/Math.max(1,this.frameTime))} FPS · ${Math.round(this.renderer.getPixelRatio()*100)}% 渲染`;
+      if(this.adaptive&&this.elapsed-this.lastQualityChange>4){
+        const before=this.quality;
+        if(this.frameTime>34)this.quality=Math.max(.55,this.quality-.10);
+        else if(this.frameTime<19)this.quality=Math.min(1.15,this.quality+.05);
+        if(before!==this.quality){this.applyResolution();this.lastQualityChange=this.elapsed;}
+      }
+    }
     const x=this.camera.position.x,z=this.camera.position.z;
+    const region=z< -1900?nearestLandmark(x,z).site.name:'雾曜海岸城';
+    if(region!==this.lastRegion){this.lastRegion=region;this.regionElement.textContent=region;}
     this.streamer.update(x,z,performance.now());
     // Keep the shadow camera fixed between refreshes to avoid sliding shadows.
     const loaded=this.streamer.stats().loaded;
-    const key=Math.round(x/2)+','+Math.round(z/2)+','+Math.min(loaded,36)+','+Math.floor(this.elapsed*2);
+    const key=Math.round(x/8)+','+Math.round(z/8)+','+Math.min(loaded,36)+','+Math.floor(this.elapsed);
     if(this.sun.userData.shadowKey!==key){
       this.sun.userData.shadowKey=key;
       this.renderer.shadowMap.needsUpdate=true;
       this.sun.position.set(x+144,136,z+92);
       this.sun.target.position.set(x,0,z);this.sun.target.updateMatrixWorld();
     }
-    this.sky.position.set(x,0,z);
-    this.water.position.x=x;this.water.position.z=z;
+    this.sky.position.set(x,this.camera.position.y*.15,z);
+    this.water.position.x=0;this.water.position.z=2100;
     for(const a of this.avatars.values()){
       a.mesh.position.lerp(a.target,remoteBlendFactor(
         a.mesh.position.distanceTo(a.target),dt,a.stableSnapshots>0));
       let delta=(a.yaw-a.mesh.rotation.y + Math.PI*3)%(Math.PI*2)-Math.PI;
       a.mesh.rotation.y+=delta*Math.min(1,dt*10);
+      animateAvatar(a.mesh,dt,Math.min(12,a.mesh.position.distanceTo(a.target)/Math.max(dt,.01)));
     }
     this.composer.render();
   }

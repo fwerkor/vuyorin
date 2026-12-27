@@ -25,7 +25,7 @@ const barkMat=new THREE.MeshStandardMaterial({color:'#463f35',roughness:.98});
 const leafMat=leaves.clone();leafMat.color.set('#477354');
 const broadMat=leaves.clone();broadMat.color.set('#779546');
 const stoneMat=new THREE.MeshStandardMaterial({color:'#67716b',roughness:.94,flatShading:true});
-export function makeScenery(treesAll: ScenicTree[], rocksAll: ScenicRock[], lod:number):THREE.Group{
+export function makeScenery(treesAll: ScenicTree[], rocksAll: ScenicRock[], lod:number,heightAt?: (x:number,z:number)=>number):THREE.Group{
   const group=new THREE.Group();
   if(lod===2)return group;
   const rate=lod===0?1:3;
@@ -39,10 +39,11 @@ export function makeScenery(treesAll: ScenicTree[], rocksAll: ScenicRock[], lod:
     const trunks=new THREE.InstancedMesh(stem,barkMat,arr.length);
     for(let i=0;i<arr.length;i++){
       const t=arr[i];
-      dummy.rotation.set(0,t.scale*17,0);
-      dummy.position.set(t.x,t.y+5.5*t.scale,t.z);
-      dummy.scale.setScalar(t.scale);dummy.updateMatrix();crowns.setMatrixAt(i,dummy.matrix);crowns.setColorAt(i,new THREE.Color().setScalar(.72+hash2(t.x,t.z)*.52));
-      dummy.position.set(t.x,t.y+2*t.scale,t.z);
+      dummy.rotation.set((hash2(t.x,4)-.5)*.09,t.scale*17,(hash2(t.z,5)-.5)*.08);
+      const y=heightAt?.(t.x,t.z)??t.y;
+      dummy.position.set(t.x,y+5.5*t.scale,t.z);
+      dummy.scale.set(t.scale*(.83+hash2(t.x,t.z)*.3),t.scale*(.84+hash2(t.z,t.x)*.3),t.scale*(.87+hash2(t.x*2,t.z)*.24));dummy.updateMatrix();crowns.setMatrixAt(i,dummy.matrix);crowns.setColorAt(i,new THREE.Color().setScalar(.72+hash2(t.x,t.z)*.52));
+      dummy.position.set(t.x,y+2*t.scale,t.z);
       dummy.updateMatrix();trunks.setMatrixAt(i,dummy.matrix);
     }
     crowns.castShadow=lod===0;crowns.receiveShadow=true;trunks.castShadow=lod===0;
@@ -53,7 +54,7 @@ export function makeScenery(treesAll: ScenicTree[], rocksAll: ScenicRock[], lod:
   if(rocks.length){
     const mesh=new THREE.InstancedMesh(rockGeo,stoneMat,rocks.length);
     for(let i=0;i<rocks.length;i++){
-      const r=rocks[i];dummy.position.set(r.x,r.y+.45*r.scale,r.z);
+      const r=rocks[i];dummy.position.set(r.x,(heightAt?.(r.x,r.z)??r.y)+.45*r.scale,r.z);
       dummy.rotation.set(r.spin*.2,r.spin,r.spin*.15);
       dummy.scale.set(r.scale*1.3,r.scale*.8,r.scale*1.1);
       dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);

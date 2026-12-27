@@ -1,5 +1,6 @@
 import data from './parcels.json' with {type:'json'};
-import { CHUNK_SIZE, CITY_BASE, hash2, isCity, terrainBiome, terrainHeight } from './world.js';
+import { CHUNK_SIZE, CITY_BASE, hash2, isCity, terrainBiome, terrainHeight, smoothstep } from './world.js';
+import {frontierBiome,nearestRoute,SITES} from './frontier.js';
 
 
 export interface Building {
@@ -32,16 +33,22 @@ export function sceneryForChunk(cx: number, cz: number): { trees: ScenicTree[]; 
   if (cached) return cached;
   const trees: ScenicTree[] = [], rocks: ScenicRock[] = [];
   const x0 = cx * CHUNK_SIZE, z0 = cz * CHUNK_SIZE;
-  for (let i = 0; i < 36; i++) {
+  const count=z0< -1900?104:36;
+  for (let i = 0; i < count; i++) {
     const x = x0 + (hash2(cx * 97 + i * 23, cz * 23 + i * 17) - .5) * CHUNK_SIZE;
     const z = z0 + (hash2(cx * 31 + i * 47, cz * 67 + i * 11) - .5) * CHUNK_SIZE;
-    const biome = terrainBiome(x, z);
+    const biome = z0< -1900?frontierBiome(x,z):terrainBiome(x,z);
     const r = hash2(cx * 87 + i * 11, cz * 91 - i * 3);
     const y = terrainHeight(x, z);
-    if (biome === 'forest' && r > .13 && !isCity(x,z))
-      trees.push({x,y,z,scale:.6+hash2(x*.3,z*.3)*1.35,kind:r>.45?0:1});
-    if ((biome==='alpine'||biome==='forest'||biome==='beach') && r < .25)
-      rocks.push({x,y,z,scale:.65+hash2(x*.7,z*.7)*2.2,spin:hash2(x,z)*6.283});
+    const road=nearestRoute(x,z);
+    const landmark=SITES.find(s=>Math.hypot(x-s.x,z-s.z)<s.radius*(s.kind==='village'?.68:.52));
+    const clear=road.distance<road.width*.5+4 || !!landmark || (Math.abs(x-28)<85&&z> -190&&z<40);
+    if ((biome === 'forest' || biome==='meadow'||biome==='wetland') && r > (biome==='forest'?.10:.62) && !isCity(x,z)&&!clear){
+      const scale=(biome==='wetland'?.35:.48)+hash2(x*.3,z*.3)*(biome==='meadow'?.65:1.2);
+      trees.push({x,y,z,scale,kind:biome==='wetland'||r>.52?1:0});
+    }
+    if ((biome==='alpine'||biome==='forest'||biome==='beach'||biome==='canyon'||biome==='snow') && r < .31&&!clear)
+      rocks.push({x,y,z,scale:.65+hash2(x*.7,z*.7)*(biome==='canyon'?4.7:2.5),spin:hash2(x,z)*6.283});
   }
   const result = {trees,rocks};
   sceneryCache.set(key, result);

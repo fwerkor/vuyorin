@@ -10,7 +10,11 @@ export interface Car {
   rpm:number;shift:number;handbrake:boolean;wheels:Four;contact:number;vy:number;
 }
 export function fleet():Car[]{
-  return parking.map(({x,z,yaw},id)=>({id,x,y:groundHeight(x,z),z,yaw,q:[0,Math.sin(yaw/2),0,Math.cos(yaw/2)],
+  const locations=[...parking.map(({x,z,yaw})=>({x,z,yaw}))];
+  // Every major outpost has an actual drivable vehicle, not a decorative prop.
+  for(const [x,z,yaw] of [[-490,-2415,0],[-2042,-2092,1.5],[2120,-2980,0],[2620,-4170,.1],[447,-5585,0]])
+    locations.push({x,z,yaw});
+  return locations.map(({x,z,yaw},id)=>({id,x,y:groundHeight(x,z),z,yaw,q:[0,Math.sin(yaw/2),0,Math.cos(yaw/2)],
     speed:0,steer:0,driver:'',turn:0,lateral:0,gear:0,rpm:820,shift:0,handbrake:false,
     wheels:[.355,.355,.355,.355],contact:15,vy:0}));
 }

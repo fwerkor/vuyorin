@@ -1,5 +1,7 @@
 import {WEST,EAST,NORTH,SOUTH,ridgeX,ridgeY,onRidge} from './atlas.js';
-export const WORLD_LIMIT = 1968;
+import {frontierHeight} from './frontier.js';
+import {nearestRoute} from './frontier-data.js';
+export const WORLD_LIMIT = 6144;
 export const CHUNK_SIZE = 96;
 export const SEA_LEVEL = 0;
 export const SPAWN = { x: 28, z: -67 };
@@ -30,6 +32,18 @@ function fbm(x: number, z: number): number {
     noise2(x * 4.3, z * 4.3) * .14 + noise2(x * 8.8, z * 8.8) * .06;
 }
 export function terrainHeight(x: number, z: number): number {
+  if(z<=-1820){
+    const road=nearestRoute(x,z);
+    if(road.distance<road.width*.5)return road.y-.15;
+  }
+  if(z < -1900){
+    const frontier=frontierHeight(x,z);
+    const passBlend=(1-smoothstep(360,760,Math.abs(x-160)))*smoothstep(-2150,-1900,z);
+    return frontier+(coastHeight(x,z)-frontier)*passBlend;
+  }
+  return coastHeight(x,z);
+}
+export function coastHeight(x: number, z: number): number {
   const warpX = x + (noise2(x / 840 + 38, z / 840) - .5) * 290;
   const warpZ = z + (noise2(x / 840, z / 840 - 23) - .5) * 290;
   const broad = fbm(warpX / 460, warpZ / 460);
@@ -45,7 +59,7 @@ export function terrainHeight(x: number, z: number): number {
   const sea=CITY_BASE-7*smoothstep(shore,shore+72,z)-32*smoothstep(140,420,z);
   y+= (sea-y)*shelf;
   y-=smoothstep(85,440,z)*(1-shelf)*135;
-  if(z<NORTH && z> -1890){
+  if(z<NORTH && z>= -1820){
     const blend=(1-smoothstep(11,80,Math.abs(x-ridgeX(z))))*smoothstep(-1890,-1800,z);
     y+=(ridgeY(z)-y)*blend;
   }
@@ -64,6 +78,7 @@ export function terrainBiome(x: number, z: number): 'city' | 'beach' | 'forest' 
   return 'forest';
 }
 export function clampWorld(n: number): number {
+  // The continent ends in ocean. Movement stays finite; there are no invisible city-edge walls.
   return Math.max(-WORLD_LIMIT, Math.min(WORLD_LIMIT, n));
 }
 export function wrapAngle(angle: number): number {

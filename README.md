@@ -1,56 +1,49 @@
 # VUYORIN · 雾曜纪
 
-Browser-native, open-source, multiplayer world exploration. Three.js/WebGL, custom procedural environments, authoritative WebSocket server, and Auctor (account.fwerkor.com) OIDC SSO.
+Browser-native open-world exploration with an optional shared multiplayer world. Three.js/WebGL, deterministic procedural terrain, Rapier movement and vehicle physics, and Auctor OIDC accounts.
 
-> Port Royale is a multiplayer exploration build.
+## Play
+
+Open `https://vuyorin.fwerkor.com` and choose **自由探索** to play immediately. No account is needed for local exploration. Authenticated players can enter the shared world instead.
+
+- WASD: move; mouse: look; Shift: sprint; Space: jump/handbrake.
+- V: first/third person. F: enter or leave a stationary drivable car.
+- M: world map. Click a landmark to set a bearing. Exploration has no forced quest order.
+- W/S accelerate/brake/reverse in a car; A/D steer. Cars have sprung wheels and terrain contact.
+- The quality button cycles automatic, low, balanced and high render resolution.
 
 ## Local development
 
-Requirements: Node.js 22+.
+Node.js 22+:
 
 ```sh
 npm ci
 cp .env.example .env
-# Set PUBLIC_BASE_URL, OIDC_ISSUER, OIDC_CLIENT_ID in .env
 npm run dev
 ```
 
-Open http://localhost:5173. Register http://localhost:3000/auth/callback as an allowed redirect URI for local OIDC testing. The Vite proxy forwards API and WS calls to port 3000. For production, `npm run build && npm start` serves the built site on port 3000.
+Open http://localhost:5173. Set the OIDC values in `.env` to test the shared world. Production runs `npm run build && npm start` on port 3000.
 
-## Features
+## Current world
 
-- 3.936 × 3.936 km bounded world with worker-generated terrain and three levels of detail.
-- Fixed, detailed harbor-city layout with multiple architectural styles, mountain/forest biomes and client/server shared collisions.
-- Auctor SSO using OIDC Authorization Code + PKCE; login is required to move or connect.
-- Multiplayer avatars, server-authoritative movement, client smoothing, proximity snapshots.
-- Health endpoint `/api/health`, unit tests and basic deployment documentation.
+The continuous 12.288 × 12.288 km (approximately 151 km²) text-defined continent contains the existing Azure Coast harbor city and a northern frontier. The frontier includes forests, meadow, Mirror Lake and its basin, wetlands, eroded canyon, mountain roads, observation structures and a snowline terminus. Six new regions have local landmarks and five have additional drivable vehicles.
 
-See [architecture](docs/architecture.md), [world streaming](docs/world-streaming.md), and [deployment](docs/deployment.md).
+Terrain, routes, navigation, visual ground and collision read shared functions. Terrain is generated in a worker at three detail levels. Vegetation and architectural details are batched by chunk; distant tiles are cheaper. Ocean and lake surfaces are separate. New surfaces, clothing, vegetation, geometry and engine audio are generated from code; no binary map/model downloads are required.
 
-## License
-MIT for original code in this repository. **The external 几猫 HTML and its assets are not redistributed**, because no reuse license has been confirmed.
+The Azure Coast retains the adapted Tokyo Shinjuku building/road vectors from MLIT Project PLATEAU. See [data credits](client/public/royale/credits.html). Only the Aurelia hotel has the existing authored multi-floor interior; frontier buildings currently have exterior architecture and selected accessible observation decks, not full room interiors.
 
-### Port Royale
+## Validation
 
-The 3.936 km square world contains a 2,176 × 1,300 m urban terrace.
-The city uses adapted Tokyo Shinjuku building footprints, heights and road
-geometry from MLIT Project PLATEAU. The coastline, hotel grounds and
-coastal arterial are fictional. See [data credits](client/public/royale/credits.html)
-and [asset pipeline](docs/world-streaming.md). Press F near a parked car to enter. W accelerates and S brakes before reversing.
-A/D steers, Space applies the handbrake and F exits once stationary.
-Look around the cabin with the mouse. When moving, the view returns to
-center after 1.35 seconds without mouse input. Two vehicles are
-parked behind the plaza spawn. Press M then 9 to navigate to the mountain
-pass. A northbound car is parked near the bottom of the climb. The observation wheel is scenery. Only the hotel has accessible interiors.
+```sh
+npm run typecheck
+npm test
+npm run build
+```
 
-Move with WASD, sprint with Shift and jump with Space. M opens a north-up
-district chart. Keys 1–9 select a destination. The arrow gives a direct
-bearing, so walk around obstacles using the streets. Sign-in is required.
-Previews such as /?showcase=coast&clean=1 and /?showcase=avenue&clean=1
-are fixed cameras.
+The suite covers movement, authoritative multiplayer, physical vehicles, world boundaries, terrain normals, cross-region roads, lake basins and accessible observation decks. Public `?showcase=mirror&clean=1`, `whisper`, `canyon`, `summit`, `wetland`, `avatar`, `coast`, and `avenue` cameras are read-only art-direction aids; they do not grant server authority.
 
-Walk north from the promenade into the Aurelia hotel. The lift is in the
-rear right corner. Press E at the landing if the lift is away. Walk inside
-and press 1, 2 or 3 for the lobby, gallery or level 18 lounge. One server
-state controls all passengers, the landing doors and the cabin. Wait for
-arrival before requesting another trip. A blocked threshold prevents departure.
+See [architecture](docs/architecture.md), [world streaming](docs/world-streaming.md), [deployment](docs/deployment.md), and [the iteration roadmap](docs/roadmap.md).
+
+## Scope and license
+
+This is an early continental foundation, not a claim of AAA visual or content parity. Priorities for subsequent iterations are listed in the roadmap. Original source is MIT. External reference HTML/assets with unconfirmed reuse rights are not redistributed.

@@ -15,7 +15,7 @@ function vec(p:{x:number;y:number;z:number}){return new Vector3(p.x,p.y,p.z);}
 function quat(b:RigidBody){const q=b.rotation();return new Quaternion(q.x,q.y,q.z,q.w);}
 function surface(x:number,z:number){
   const ridge=z<NORTH&&z>=-1800?1-smoothstep(6,10,Math.abs(x-ridgeX(z))):0;
-  return terrainHeight(x,z)+.18*(isCity(x,z)?1:ridge);
+  return terrainHeight(x,z)+.18;
 }
 
 // The character query world can advance when a user joins or tests an exit.

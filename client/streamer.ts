@@ -1,13 +1,37 @@
-import {horizon} from './horizon';
 import * as THREE from 'three';
 import { CHUNK_SIZE } from '../shared/world';
 import { withinWorld, type TerrainRequest } from './terrain-data';
 import { generateChunk, type LoadedChunk } from './chunk';
 import { makeCityChunk } from './city';
 import { makeScenery } from './scenery';
+import {frontierChunk} from './frontier';
+import {ecologyChunk} from './ecology';
+import {meshGround} from './terrain-height';
 
-const rings=[2,5,9];
-const material=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.87,metalness:.025,side:THREE.FrontSide});
+const rings=[2,4,7];
+const material=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.93,metalness:.015,side:THREE.FrontSide});
+// World-space mineral/soil variation adds close-range structure without bitmap assets.
+material.onBeforeCompile=shader=>{
+  shader.vertexShader='varying vec3 groundWorld;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+    #include <begin_vertex>
+    groundWorld=(modelMatrix*vec4(transformed,1.)).xyz;
+  `);
+  shader.fragmentShader=`
+    varying vec3 groundWorld;
+    float groundHash(vec2 p){vec3 v=fract(p.xyx*vec3(.1031,.1030,.0973));v+=dot(v,v.yzx+33.33);return fract((v.x+v.y)*v.z);}
+    float groundNoise(vec2 p){vec2 i=floor(p),u=fract(p);u=u*u*(3.-2.*u);return mix(mix(groundHash(i),groundHash(i+vec2(1,0)),u.x),mix(groundHash(i+vec2(0,1)),groundHash(i+1.),u.x),u.y);}
+  `+shader.fragmentShader.replace('#include <color_fragment>',`
+    #include <color_fragment>
+    float grit=groundNoise(groundWorld.xz*18.);
+    float grain=groundHash(floor(groundWorld.xz*62.));
+    float soilPatch=groundNoise(groundWorld.xz*.45);
+    float detail=1.-smoothstep(.06,.75,length(fwidth(groundWorld.xz)));
+    diffuseColor.rgb*=.82+soilPatch*.23+((grit-.5)*.22+(grain-.5)*.09)*detail;
+    float slope=1.-abs(normalize(vNormal).y);
+    float strata=.94+.06*sin(groundWorld.y*3.1+groundNoise(groundWorld.xz*.21)*2.);
+    diffuseColor.rgb*=mix(1.,strata,smoothstep(.1,.7,slope));
+  `);
+};
 interface Tile { group:THREE.Group; geometry:THREE.BufferGeometry; lod:number }
 export class WorldStreamer {
   private tiles=new Map<string,Tile>();
@@ -22,7 +46,7 @@ export class WorldStreamer {
   private failed=new Map<string,number>();
 
   constructor(private scene:THREE.Scene){
-    horizon(scene);
+    // Every visible ground triangle belongs to the tile streamer; no overlapping proxy meshes.
     if(typeof Worker!=='undefined'){
       this.worker=new Worker(new URL('./terrain.worker.ts',import.meta.url),{type:'module'});
       this.worker.onmessage=(event:MessageEvent<LoadedChunk|{key:string;error:string}>)=>{
@@ -83,10 +107,14 @@ export class WorldStreamer {
     terrain.receiveShadow=true;
     const group=new THREE.Group();
     group.add(terrain);
+    const ground=meshGround(result,{key:result.key,cx:result.cx,cz:result.cz,lod:result.lod});
     if(result.lod!==2){
-      group.add(makeScenery(result.trees,result.rocks,result.lod));
+      group.add(makeScenery(result.trees,result.rocks,result.lod,ground));
     }
-    group.add(makeCityChunk(result.cx,result.cz,result.lod));
+    if(result.cz< -19){
+      group.add(frontierChunk(result.cx,result.cz,result.lod,ground));
+      group.add(ecologyChunk(result.cx,result.cz,result.lod,ground));
+    }else group.add(makeCityChunk(result.cx,result.cz,result.lod));
     if(existing){
       this.scene.remove(existing.group);
       existing.group.traverse(node=>{

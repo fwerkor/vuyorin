@@ -1,0 +1,245 @@
+import * as T from 'three';
+import {CHUNK_SIZE,terrainHeight,hash2,smoothstep} from '../shared/world';
+import {LAKE,ROUTES,SITES,nearestRoute} from '../shared/frontier';
+import {paint} from './terrain-data';
+import {surface} from './surfaces';
+
+const box=new T.BoxGeometry();
+const materials={
+  timber:surface('brown_planks_03'),stone:surface('sandstone_blocks_05'),
+  wall:new T.MeshStandardMaterial({color:'#d1c9b6',roughness:.85}),
+  dark:new T.MeshStandardMaterial({color:'#263637',roughness:.58,metalness:.18}),
+  copper:new T.MeshStandardMaterial({color:'#7d4930',roughness:.48,metalness:.42}),
+  glass:new T.MeshStandardMaterial({color:'#719ca6',roughness:.16,metalness:.54}),
+  roof:new T.MeshStandardMaterial({color:'#35474a',roughness:.76,metalness:.2}),
+  white:new T.MeshStandardMaterial({color:'#e2ddc9',roughness:.75}),
+  red:new T.MeshStandardMaterial({color:'#ba6842',roughness:.75}),
+  lamp:new T.MeshStandardMaterial({color:'#ffe0a5',emissive:'#ffca75',emissiveIntensity:1.25}),
+};
+type MaterialKey=keyof typeof materials;
+class Architecture{
+  batches=new Map<MaterialKey,T.Matrix4[]>();
+  box(k:MaterialKey,x:number,y:number,z:number,w:number,h:number,d:number,yaw=0){
+    const m=new T.Matrix4().makeRotationY(yaw).scale(new T.Vector3(w,h,d)).setPosition(x,y,z);
+    if(!this.batches.has(k))this.batches.set(k,[]);this.batches.get(k)!.push(m);
+  }
+  group(){
+    const g=new T.Group();
+    for(const [k,items] of this.batches){
+      const mesh=new T.InstancedMesh(box,materials[k],items.length);
+      items.forEach((m,i)=>mesh.setMatrixAt(i,m));mesh.castShadow=mesh.receiveShadow=true;g.add(mesh);
+    }
+    return g;
+  }
+}
+function roadChunk(cx:number,cz:number,lod:number,heightAt:(x:number,z:number)=>number){
+  const pos:number[]=[],colors:number[]=[],uv:number[]=[],indices:number[]=[];
+  const step=lod===0?4:lod===1?8:16;
+  const x0=cx*CHUNK_SIZE-CHUNK_SIZE/2,z0=cz*CHUNK_SIZE-CHUNK_SIZE/2;
+  const samples:{r:ReturnType<typeof nearestRoute>;x:number;z:number}[]=[];
+  for(let j=0;j<=CHUNK_SIZE/step;j++)for(let i=0;i<=CHUNK_SIZE/step;i++){
+    const x=x0+i*step,z=z0+j*step,r=nearestRoute(x,z);
+    if(r.distance<r.width*.5+step)samples.push({r,x,z});
+  }
+  if(!samples.length)return null;
+  for(const route of ROUTES){
+    for(let p=0;p<route.points.length-1;p++){
+      const a=route.points[p],b=route.points[p+1];
+      const minX=Math.min(a[0],b[0]),maxX=Math.max(a[0],b[0]),minZ=Math.min(a[1],b[1]),maxZ=Math.max(a[1],b[1]);
+      if(maxX<x0-15||minX>x0+CHUNK_SIZE+15||maxZ<z0-15||minZ>z0+CHUNK_SIZE+15)continue;
+      const length=Math.hypot(b[0]-a[0],b[1]-a[1]),n=Math.max(2,Math.ceil(length/step));
+      const dx=(b[0]-a[0])/length,dz=(b[1]-a[1])/length,nx=dz,nz=-dx;
+      for(let i=0;i<n;i++){
+        const t=i/n,q=(i+1)/n;
+        const ax=a[0]+(b[0]-a[0])*t,az=a[1]+(b[1]-a[1])*t,ay=a[2]+(b[2]-a[2])*t+.12;
+        const bx=a[0]+(b[0]-a[0])*q,bz=a[1]+(b[1]-a[1])*q,by=a[2]+(b[2]-a[2])*q+.12;
+        // Split shoulder, asphalt and center stripe so roads remain legible at altitude.
+        for(const [lo,hi,color] of [[-.5,-.46,'#a39a81'],[-.46,-.07,'#303b3d'],[-.07,.07,'#bda36a'],[.07,.46,'#303b3d'],[.46,.5,'#a39a81']] as const){
+          const base=pos.length/3,c=new T.Color(color);
+          for(const [x,y,z,w] of [[ax,ay,az,lo],[ax,ay,az,hi],[bx,by,bz,lo],[bx,by,bz,hi]]){
+            const px=x+nx*route.width*w,pz=z+nz*route.width*w;
+            const py=heightAt(px,pz)+.045;
+            pos.push(px,py,pz);colors.push(c.r,c.g,c.b);uv.push(w*route.width,(x+z)/5);
+          }
+          indices.push(base,base+2,base+1,base+1,base+2,base+3);
+        }
+      }
+    }
+  }
+  if(!pos.length)return null;
+  const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+  geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+  geo.setIndex(indices);geo.computeVertexNormals();
+  const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.9,side:T.DoubleSide});
+  const mesh=new T.Mesh(geo,mat);mesh.receiveShadow=true;mesh.userData.ownedGeometry=true;mesh.userData.ownedMaterial=true;return mesh;
+}
+
+function sandstoneGeometry(){
+  const pos:number[]=[],colors:number[]=[],idx:number[]=[],rings=18,sides=11;
+  for(let j=0;j<rings;j++){
+    const t=j/(rings-1),terrace=1-.46*t-.12*Math.floor(t*5);
+    for(let i=0;i<sides;i++){
+      const a=i/sides*Math.PI*2,r=terrace*(.85+hash2(i,j)*.22);
+      pos.push(Math.cos(a)*r,t,Math.sin(a)*r);
+      const band=j%4===0?new T.Color('#775039'):new T.Color().setHSL(.065,.37,.38+hash2(i,j)*.16);
+      colors.push(band.r,band.g,band.b);
+      if(j<rings-1){const a=j*sides+i,b=j*sides+(i+1)%sides;idx.push(a,b,a+sides,b,b+sides,a+sides);}
+    }
+  }
+  for(let i=1;i<sides-1;i++)idx.push((rings-1)*sides,(rings-1)*sides+i,(rings-1)*sides+i+1);
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+  g.setAttribute('color',new T.Float32BufferAttribute(colors,3));g.setIndex(idx);g.computeVertexNormals();return g;
+}
+export function frontierChunk(cx:number,cz:number,lod:number,heightAt:(x:number,z:number)=>number):T.Group{
+  const group=new T.Group(),road=roadChunk(cx,cz,lod,heightAt);if(road)group.add(road);
+  const arch=new Architecture();
+  const centerX=cx*CHUNK_SIZE,centerZ=cz*CHUNK_SIZE;
+  // The scenic highway crosses Mirror Lake on an elevated, supported bridge.
+  const lakeRoad=nearestRoute(centerX,centerZ),lakeDistance=Math.sqrt(((centerX-LAKE.x)/LAKE.rx)**2+((centerZ-LAKE.z)/LAKE.rz)**2);
+  if(lakeDistance<1.2&&lakeRoad.distance<65){
+    for(const route of ROUTES)for(let p=0;p<route.points.length-1;p++){
+      const a=route.points[p],b=route.points[p+1],len=Math.hypot(b[0]-a[0],b[1]-a[1]);
+      const n=Math.ceil(len/12),yaw=Math.atan2(b[0]-a[0],b[1]-a[1]);
+      for(let i=0;i<n;i++){
+        const t=(i+.5)/n,x=a[0]+(b[0]-a[0])*t,z=a[1]+(b[1]-a[1])*t,y=a[2]+(b[2]-a[2])*t;
+        if(Math.round(x/CHUNK_SIZE)!==cx||Math.round(z/CHUNK_SIZE)!==cz)continue;
+        const d=Math.sqrt(((x-LAKE.x)/LAKE.rx)**2+((z-LAKE.z)/LAKE.rz)**2);if(d>1.01)continue;
+        arch.box('stone',x,y-.72,z,route.width+1.4,1.1,len/n+.2,yaw);
+        for(const side of [-1,1]){
+          const nx=Math.cos(yaw)*side*(route.width*.5+.45),nz=-Math.sin(yaw)*side*(route.width*.5+.45);
+          arch.box('white',x+nx,y+.65,z+nz,.24,1.4,len/n+.2,yaw);
+          if(i%3===0)arch.box('stone',x+nx*.7,(y+terrainHeight(x,z))*.5-.55,z+nz*.7,1.5,Math.max(2,y-terrainHeight(x,z)),1.5);
+        }
+      }
+    }
+  }
+  // Shoreline stones are placed deterministically and batched by tile.
+  const dummy=new T.Object3D();
+  const lakeD=Math.sqrt(((centerX-LAKE.x)/(LAKE.rx+150))**2+((centerZ-LAKE.z)/(LAKE.rz+150))**2);
+  if(lakeD<1.2){
+    const stones:{m:T.Matrix4;c:T.Color}[]=[];
+    for(let i=0;i<65;i++){
+      const a=hash2(cx*31+i,cz*19)*Math.PI*2,r=.94+hash2(i,cx+cz)*.20;
+      const x=LAKE.x+Math.cos(a)*LAKE.rx*r,z=LAKE.z+Math.sin(a)*LAKE.rz*r;
+      if(Math.round(x/CHUNK_SIZE)!==cx||Math.round(z/CHUNK_SIZE)!==cz)continue;
+      const y=heightAt(x,z),s=.5+hash2(x,z)*2;
+      dummy.position.set(x,y+.18,z);dummy.rotation.set(hash2(i,2),a,hash2(i,3)*.4);dummy.scale.set(s*1.4,s*.55,s);dummy.updateMatrix();
+      stones.push({m:dummy.matrix.clone(),c:new T.Color(hash2(i,7)>.5?'#737b73':'#8e8b75')});
+    }
+    if(stones.length){
+      const mesh=new T.InstancedMesh(new T.IcosahedronGeometry(1,1),new T.MeshStandardMaterial({roughness:.91,flatShading:true}),stones.length);
+      stones.forEach((s,i)=>{mesh.setMatrixAt(i,s.m);mesh.setColorAt(i,s.c);});mesh.castShadow=mesh.receiveShadow=true;group.add(mesh);
+    }
+  }
+  // Natural landmarks are sparse at distance and resolve into strata near the player.
+  if(cx>16&&cx<31&&cz< -30&&cz> -45){
+    const spires:T.Matrix4[]=[],tints:T.Color[]=[];
+    for(let i=0;i<9;i++){
+      const x=cx*CHUNK_SIZE+(hash2(cx+i,cz)*2-1)*42,z=cz*CHUNK_SIZE+(hash2(i,cz-cx)*2-1)*42;
+      if(nearestRoute(x,z).distance<22)continue;
+      const h=18+hash2(x,z)*39;
+      dummy.position.set(x,heightAt(x,z)+h*.4,z);dummy.rotation.set(.03,hash2(i,3)*6,.05);
+      dummy.scale.set(5+hash2(i,6)*7,h,6+hash2(i,4)*6);dummy.updateMatrix();spires.push(dummy.matrix.clone());
+      tints.push(new T.Color().setHSL(.065,.34,.32+hash2(i,8)*.15));
+    }
+    if(spires.length){
+      const rock=sandstoneGeometry();
+      const mesh=new T.InstancedMesh(rock,new T.MeshStandardMaterial({roughness:.94,flatShading:false,vertexColors:true}),spires.length);
+      spires.forEach((m,i)=>{mesh.setMatrixAt(i,m);mesh.setColorAt(i,tints[i]);});mesh.castShadow=mesh.receiveShadow=true;group.add(mesh);
+    }
+  }
+  if(lod===0){
+    for(let i=0;i<16;i++){
+      const x=cx*CHUNK_SIZE+(hash2(i,cx+cz)*2-1)*44,z=cz*CHUNK_SIZE+(hash2(cx-i,cz)*2-1)*44;
+      const route=nearestRoute(x,z);if(route.distance>18||route.distance<7)continue;
+      const y=heightAt(x,z);
+      arch.box('white',x,y+.62,z,.12,1.24,.12);
+      arch.box(i%2?'lamp':'red',x,y+1.04,z,.135,.18,.135);
+    }
+  }
+  for(const s of SITES){
+    if(Math.round(s.x/CHUNK_SIZE)!==cx||Math.round(s.z/CHUNK_SIZE)!==cz||lod===2)continue;
+    const x=s.x,z=s.z,y=terrainHeight(x,z);
+    if(s.kind==='lodge'){
+      arch.box('stone',x,y+.5,z,28,1,19);arch.box('wall',x,y+4.6,z,26,8.2,17);
+      for(const side of [-1,1]){
+        const roof=new T.Mesh(new T.BoxGeometry(15.7,.36,20.5),materials.roof);
+        roof.position.set(x+side*6.75,y+10.45,z);roof.rotation.z=side*-.40;roof.castShadow=true;group.add(roof);
+        for(let i=-2;i<=2;i++){
+          arch.box('dark',x+i*4.8,y+5,z+side*8.57,3.6,3.4,.12);
+          arch.box('glass',x+i*4.8,y+5.1,z+side*8.66,3.15,3.02,.04);
+          arch.box('timber',x+i*4.8,y+5.1,z+side*8.71,.1,3.05,.08);
+        }
+      }
+      arch.box('dark',x,y+2.65,z+8.62,2.7,4.8,.2);
+      arch.box('timber',x,y+.28,z+13,31,.56,10);
+      for(const side of [-1,1]){
+        arch.box('timber',x+side*12,y+2.3,z+13,.4,4.5,.4);
+        arch.box('roof',x+side*12,y+4.6,z+13,6,.35,11);
+        arch.box('lamp',x+side*12,y+3.5,z+17.7,.35,.55,.35);
+      }
+      arch.box('stone',x-9,y+11.5,z-4,2,5,2);
+    }else if(s.kind==='village'){
+      for(const [dx,dz,w,d,h] of [[-30,4,25,17,10],[12,18,30,18,13],[35,-15,20,17,8],[-7,-26,21,18,9]]){
+        const bx=x+dx,bz=z+dz;
+        arch.box('stone',bx,y+.6,bz,w+1,1.2,d+1);arch.box('wall',bx,y+h/2,bz,w,h,d);
+        for(const side of [-1,1]){
+          for(let i=-1;i<=1;i++){
+            arch.box('dark',bx+i*w*.27,y+h*.55,bz+side*(d/2+.04),w*.19,h*.39,.12);
+            arch.box('glass',bx+i*w*.27,y+h*.55,bz+side*(d/2+.12),w*.17,h*.35,.04);
+            arch.box('timber',bx+i*w*.27,y+h*.39,bz+side*(d/2+.18),w*.21,.19,.2);
+          }
+          const roof=new T.Mesh(new T.BoxGeometry(w*.57,.3,d+2),materials.copper);
+          roof.position.set(bx+side*w*.225,y+h+2,bz);roof.rotation.z=side*-.38;roof.castShadow=true;group.add(roof);
+        }
+        arch.box('timber',bx,y+2.1,bz+d/2+.1,2.4,4.2,.2);
+        arch.box('timber',bx,y+h+4.5,bz,1.1,4,1.1);
+      }
+      arch.box('timber',x-2,y+.16,z+52,122,.32,7);
+      for(let i=-10;i<=10;i++)for(const side of [-1,1])
+        arch.box('timber',x-2+i*5.8,y+.85,z+52+side*3.2,.17,1.5,.17);
+      for(const dx of [-50,48]){
+        arch.box('dark',x+dx,y+3,z+48,.16,6,.16);arch.box('lamp',x+dx,y+5.9,z+48,.52,.25,.52);
+      }
+    }else if(s.kind==='lookout'){
+      for(const dx of [-7,7])for(const dz of [0,14])arch.box('timber',x+dx,y+2.2,z+dz,.65,4.4,.65);
+      arch.box('timber',x,y+4.3,z+7,18,.3,18);
+      for(let i=-6;i<=6;i++)for(const side of [-1,1]){
+        arch.box('timber',x+i*1.4,y+5.2,z+7+side*8.8,.14,1.5,.14);
+        if(i<6)arch.box('timber',x+i*1.4+.7,y+5.87,z+7+side*8.8,1.5,.15,.18);
+      }
+      for(const side of [-1,1])arch.box('timber',x+side*8.8,y+5.87,z+7,.18,.15,18);
+      for(let i=0;i<21;i++){
+        const h=4.4*(1-i/21);arch.box('timber',x,y+h/2,z+16+i,7,h,1.06);
+      }
+      arch.box('dark',x+5,y+5.3,z+1,.19,1.7,.19);arch.box('glass',x+5,y+6.1,z+.7,.6,.35,1.3);
+    }else if(s.kind==='summit'){
+      arch.box('stone',x,y+.4,z,15,.8,14);arch.box('wall',x,y+4.5,z,13,8,12);
+      arch.box('roof',x,y+9,z,16,1,15);arch.box('glass',x,y+5.1,z+6.1,10,3.6,.1);
+      for(let i=-2;i<=2;i++)arch.box('dark',x+i*2.3,y+5.1,z+6.19,.13,3.9,.15);
+      arch.box('dark',x+4,y+13,z,.19,9,.19);arch.box('red',x+5.7,y+15.5,z,3.4,1.5,.04);
+    }else if(s.kind==='wetland'){
+      for(let i=0;i<30;i++){
+        const xx=x+i*5-75,yy=terrainHeight(xx,z);
+        arch.box('timber',xx,yy+.3,z,5.15,.28,3.6);
+        if(i%3===0)for(const side of [-1,1])arch.box('timber',xx,yy+1.1,z+side*1.7,.14,1.8,.14);
+      }
+    }
+  }
+  group.add(arch.group());return group;
+}
+
+/** Low-vertex distant silhouette prevents holes without paying close-up cost. */
+export function frontierHorizon(){
+  const geo=new T.PlaneGeometry(15360,15360,192,192).rotateX(-Math.PI/2);
+  const p=geo.attributes.position,colors:number[]=[];
+  for(let i=0;i<p.count;i++){
+    const x=p.getX(i),z=p.getZ(i)-3700;
+    // Sample the true tile centre, so coarse mountains cannot rise through fine ground.
+    const tx=Math.round(x/CHUNK_SIZE)*CHUNK_SIZE,tz=Math.round(z/CHUNK_SIZE)*CHUNK_SIZE;
+    const h=terrainHeight(tx,tz);
+    p.setXYZ(i,x,h-34,z);colors.push(...paint(tx,tz,h));
+  }
+  geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));geo.computeVertexNormals();
+  return new T.Mesh(geo,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}));
+}

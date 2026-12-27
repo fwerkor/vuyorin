@@ -60,6 +60,10 @@
 
 /* Screenshot-only art-director camera: no auth/gameplay privileges. */
 .showcase-clean #intro,
+.showcase-clean #region,
+.showcase-clean #quality,
+.showcase-clean #performance,
+.showcase-clean #discovery,
 .showcase-clean #status,
 .showcase-clean #compass,
 .showcase-clean #coords,
@@ -78,3 +82,24 @@
 #chart[hidden]{display:none}
 #destination,.hint,#coords,#compass,#online{text-shadow:0 1px 3px #07141b,0 0 6px #07141b}
 #destination{color:#ffe3a9;background:#0d2029c9;border-left:2px solid #eec379;padding:8px 13px}
+
+/* Exploration interface stays out of the world until a destination or discovery matters. */
+#region{position:absolute;left:36px;top:104px;font:500 12px/1.5 system-ui;letter-spacing:.18em;color:#e4e7df;background:#10232c8a;border-left:1px solid #e9be79;padding:8px 13px;backdrop-filter:blur(8px)}
+#region:before{content:'LOCAL REGION';display:block;font:9px/1.7 monospace;color:#a3b5b7;letter-spacing:.14em}
+#quality{position:absolute;right:36px;top:83px;pointer-events:auto;background:#0d202b96;border:1px solid #d1d9cc44;color:#d7e0db;padding:7px 10px;font:10px monospace;letter-spacing:.08em;cursor:pointer}
+#quality:hover{border-color:#f1ce91;color:#f1ce91}
+#performance{position:absolute;right:36px;top:119px;font:9px monospace;color:#d8e1dd9c;letter-spacing:.04em}
+#discovery{position:absolute;left:50%;top:17%;transform:translate(-50%,-12px);text-align:center;padding:17px 35px;background:linear-gradient(90deg,transparent,#071923cc,transparent);opacity:0;transition:opacity .65s,transform .65s;white-space:nowrap}
+#discovery.visible{opacity:1;transform:translate(-50%,0)}
+#discovery small{display:block;font:10px monospace;letter-spacing:.42em;color:#eac28d}
+#discovery b{display:block;font:500 27px/1.8 Georgia,'Songti SC',serif;letter-spacing:.19em}
+#discovery span{font-size:11px;color:#c8d5d5;letter-spacing:.13em}
+.button small{font-size:10px;font-weight:400;display:block;letter-spacing:.03em;margin-left:12px;opacity:.72}
+.actions{align-items:center;flex-wrap:wrap;max-width:700px}
+.actions .button{min-width:210px;padding:14px 20px}
+.actions .button:not(.primary){background:#17313ad9;color:#e6d9bf;border:1px solid #c7b18466}
+.text-link{font-size:12px;color:#d7c29c;text-decoration:none;padding:12px 0;letter-spacing:.08em}
+.text-link:hover{color:#ffe1aa}
+#chart{pointer-events:auto;cursor:crosshair}
+@media(max-width:740px){#region{left:15px;top:74px;font-size:10px}#quality{right:15px;top:64px}#performance{right:15px;top:96px}#discovery{width:90%;white-space:normal;top:14%}#discovery b{font-size:21px}.actions{gap:8px}.actions .button{min-width:185px}.button small{font-size:9px;margin-left:6px}}
+@media(prefers-reduced-motion:reduce){#discovery,.button{transition:none}}

@@ -9,11 +9,16 @@ import {district,districts} from '../shared/atlas';
 import './style.css';
 import { GameWorld } from './world';
 import { AvatarPreview } from './avatar-preview';
-import { SPAWN, wrapAngle } from '../shared/world';
+import { createAvatar, animateAvatar } from './avatar';
+import {SITES} from '../shared/frontier';
+import * as THREE from 'three';
+import {Garage} from '../shared/drive';
+import { SPAWN, wrapAngle, terrainHeight } from '../shared/world';
+import { BUILDINGS } from '../shared/city';
 import { PhysicsRuntime, groundHeight, EYE_HEIGHT } from '../shared/physics';
 import { HALO_LEVELS, haloFloorIndex } from '../shared/halo';
 import { DEFAULT_APPEARANCE, HEAD_STYLES, BODY_STYLES, PACK_STYLES, safeAppearance, type Appearance } from '../shared/appearance';
-import type { ClientInput, ServerMessage } from '../shared/protocol';
+import type { ClientInput, ServerMessage, PlayerState } from '../shared/protocol';
 import { isMoving, reconcileSelf, shouldSendInput, welcomeSelf } from '../shared/movement-sync';
 
 const canvas=document.getElementById('world') as HTMLCanvasElement;
@@ -22,6 +27,42 @@ const pool=new MotorPool(world.scene);
 const cockpit=new Cockpit(world.scene);
 const motorSound=new EngineSound();
 let driving:number|undefined;
+let solo=false,thirdPerson=false;
+let localGarage:Garage|null=null;
+const localPlayer:PlayerState={id:'local',name:'旅人',x:0,y:0,z:0,yaw:0,appearance:{...DEFAULT_APPEARANCE}};
+let localAvatar:ReturnType<typeof createAvatar>|null=null;
+const self=new THREE.Vector3(),cameraTarget=new THREE.Vector3(),cameraOffset=new THREE.Vector3();
+let discoveryTimer:ReturnType<typeof setTimeout>|undefined;
+let cameraDistance=4.8;
+const cameraRay=new THREE.Raycaster();
+const cameraHits:THREE.Intersection[]=[];
+const discovered=new Set<string>();
+try{for(const id of JSON.parse(localStorage.getItem('vuyorin:discoveries')||'[]'))discovered.add(id);}catch{/* local progress is optional */}
+function discover(){
+  for(const s of SITES){
+    if(discovered.has(s.id)||Math.hypot(x-s.x,z-s.z)>s.radius*1.5)continue;
+    discovered.add(s.id);
+    const panel=document.getElementById('discovery')!;
+    panel.querySelector('b')!.textContent=s.name;panel.querySelector('span')!.textContent=s.subtitle;
+    panel.classList.add('visible');
+    clearTimeout(discoveryTimer);discoveryTimer=setTimeout(()=>panel.classList.remove('visible'),5600);
+    try{localStorage.setItem('vuyorin:discoveries',JSON.stringify([...discovered]));}catch{/* private browsing */}
+  }
+}
+function updateLocalCar(dt:number){
+  if(!physics||!localGarage)return;
+  const m=input();
+  if(driving===undefined){
+    if(closestCar(pool.cars,{x,y,z}))return;
+  }else{
+    const car=pool.cars[driving];
+    localGarage.step(localPlayer,m,dt);
+    const garage=localGarage;
+    pool.receive(garage.cars.filter(c=>c.driver||garage.changed.has(c)));
+    x=car.x;y=car.y+1.7;z=car.z;localPlayer.yaw=yaw;
+  }
+  localGarage.changed.clear();
+}
 const previewParameters=new URLSearchParams(location.search);
 if(previewParameters.has('showcase') && previewParameters.get('clean')==='1')
   document.body.classList.add('showcase-clean');
@@ -45,7 +86,12 @@ let physicsLoading:Promise<PhysicsRuntime>|null=null;
 let loggedIn=false, started=false, selfId='', socket:WebSocket|null=null, seq=0;
 let accountId='',appearance:Appearance={...DEFAULT_APPEARANCE};
 let yaw=0, pitch=.27, x=SPAWN.x, z=SPAWN.z, y=groundHeight(x,z)+1.7, vy=0, grounded=true, jumpHeld=false, interactHeld=false;
-const guide=new Guide();
+const guide=new Guide(index=>{
+  if(solo&&index>=9){
+    const site=SITES[index-9];
+    showToast('导航已设定：'+site.name+'。沿金色公路自由前往。');
+  }
+});
 const elevator=new HotelLift(world.scene);
 const floorNames=['大堂 G','回廊 02','海景酒廊 18'];
 let lastFrame=performance.now(), lastInput=0, lastSent:ClientInput|null=null, stopSeq=0;
@@ -172,13 +218,21 @@ function sendInput(now:number,urgent=false):void {
   lastSent=packet;
   lastInput=now;
 }
-async function start(){
-  if(!loggedIn)return;
+async function start(local=false){
+  if(!local&&!loggedIn)return;
   if(started)return;
   enter.disabled=true;
   introState.textContent='正在启动共享物理世界...';
   try {
     physics=await (physicsLoading??=PhysicsRuntime.create());
+    solo=local;
+    if(solo){
+      localGarage=new Garage(physics);pool.cars=localGarage.cars;
+      Object.assign(localPlayer,{x,y,z,yaw});
+      localAvatar=createAvatar(appearance);localAvatar.visible=false;world.scene.add(localAvatar);
+      physics.setActorPosition('local',{x,y,z});
+      online.textContent='单人';status.textContent='自由探索 · 本地世界';status.classList.add('live');
+    }
   } catch(error) {
     physicsLoading=null;
     console.error('Physics init failed',error);
@@ -187,12 +241,22 @@ async function start(){
   }
   enter.disabled=false;
   started=true;intro.classList.add('hidden');hint.classList.add('visible');
-  connect();canvas.requestPointerLock?.();
+  if(!solo)connect();canvas.requestPointerLock?.();
 }
-enter.addEventListener('click',start);
+enter.addEventListener('click',()=>start(false));
+document.getElementById('freeRoam')!.addEventListener('click',()=>start(true));
+const qualityButton=document.getElementById('quality') as HTMLButtonElement;
+const qualities=['auto','low','balanced','high'];
+let qualityIndex=0;
+qualityButton.addEventListener('click',()=>{
+  qualityIndex=(qualityIndex+1)%qualities.length;
+  world.setQuality(qualities[qualityIndex]);
+  qualityButton.textContent=['AUTO · 画质','LOW · 流畅','MID · 均衡','HIGH · 精细'][qualityIndex];
+  showToast(qualityIndex===0?'自动调节渲染分辨率，保持流畅探索':'渲染分辨率已调整');
+});
 canvas.addEventListener('click',()=>{if(started&&document.pointerLockElement!==canvas)canvas.requestPointerLock?.();});
 let firstMotion=true;
-document.addEventListener('pointerlockchange',()=>{firstMotion=true;if(!started)return;if(document.pointerLockElement!==canvas){hint.textContent='点击画面恢复视角 · ESC 释放鼠标 · M 地图';}else hint.textContent='W A S D 移动 · 鼠标环视 · SHIFT 奔跑 · F 驾驶 · 空格跳跃 · M 地图';});
+document.addEventListener('pointerlockchange',()=>{firstMotion=true;if(!started)return;if(document.pointerLockElement!==canvas){hint.textContent='点击画面恢复视角 · ESC 释放鼠标 · M 地图';}else hint.textContent='W A S D 移动 · 鼠标环视 · SHIFT 奔跑 · V 视角 · F 驾驶 · 空格跳跃 · M 地图';});
 document.addEventListener('mousemove',(e)=>{if(document.pointerLockElement!==canvas)return;
   if(guide.visible)return;
   if(firstMotion){firstMotion=false;if(Math.hypot(e.movementX,e.movementY)>75)return;}
@@ -202,13 +266,31 @@ document.addEventListener('mousemove',(e)=>{if(document.pointerLockElement!==can
 document.addEventListener('keydown',e=>{
   if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();
   if(started&&!e.repeat&&e.code==='KeyM'){releaseAllInputs();guide.toggle();return;}
-  if(guide.visible){if(!e.repeat)guide.choose(e.code);return;}
-  if(started && !e.repeat && socket?.readyState===WebSocket.OPEN){
-    if(e.code==='KeyF'){motorSound.unlock();socket.send(JSON.stringify({type:'vehicle'}));return;}
+  if(guide.visible){if(!e.repeat)guide.key(e.code);return;}
+  if(started&&!e.repeat&&e.code==='KeyV'&&driving===undefined){
+    thirdPerson=!thirdPerson;if(localAvatar)localAvatar.visible=thirdPerson;
+    showToast(thirdPerson?'第三人称 · 人物与动作':'第一人称 · 沉浸探索');
+  }
+  if(started && !e.repeat && (solo || socket?.readyState===WebSocket.OPEN)){
+    if(e.code==='KeyF'){
+      motorSound.unlock();
+      if(solo&&localGarage&&physics){
+        const garage=localGarage,runtime=physics;
+        localPlayer.x=x;localPlayer.y=y;localPlayer.z=z;localPlayer.yaw=yaw;
+        if(garage.toggle(localPlayer)){
+          driving=localPlayer.car;
+          if(driving===undefined){
+            runtime.setActorPosition('local',localPlayer);
+          }else runtime.removeActor('local');
+          x=localPlayer.x;y=localPlayer.y;z=localPlayer.z;
+        }else showToast(driving===undefined?'请靠近空车，确保车门前没有遮挡':'请停稳并留出下车空间');
+      }else socket!.send(JSON.stringify({type:'vehicle'}));
+      return;
+    }
     const feet=y-EYE_HEIGHT;
     const floor=inside(x,z)?['Digit1','Digit2','Digit3'].indexOf(e.code):
       e.code==='KeyE'&&atLanding(x,z,feet)?haloFloorIndex(feet):-1;
-    if(floor>=0)socket.send(JSON.stringify({type:'floor',floor}));
+    if(floor>=0)socket!.send(JSON.stringify({type:'floor',floor}));
   }
   const added=!held.has(e.code);
   held.add(e.code);
@@ -229,11 +311,19 @@ async function checkAuth(){
     introState.textContent=`欢迎回来，${data.user.name}。世界正在等待你。`;
     loggedIn=true;enter.hidden=false;
   }catch {
-    introState.textContent='使用 FWERKOR 账号登录后，即可进入共享世界。';
+    introState.textContent='无需账号，即刻出发。登录后可进入共享多人世界。';
     signin.hidden=false;
   }
 }
 void checkAuth();
+if(import.meta.env.DEV){
+  (window as unknown as {__game:object}).__game={
+    state:()=>({started,solo,thirdPerson,driving,x,y,z,heading:heading.textContent,discovered:[...discovered],stats:world.stats(),
+      cars:pool.cars.map(c=>({id:c.id,x:c.x,y:c.y,z:c.z,speed:c.speed,driver:c.driver}))}),
+    pause:()=>{renderPaused=true;},resume:()=>{renderPaused=false;}
+  };
+}
+let renderPaused=false;
 function frame(t:number){
   const dt=Math.min(.05,(t-lastFrame)/1000);lastFrame=t;
   const demo=!started&&['cockpit','footwell','backseat','grade'].includes(previewParameters.get('showcase')??'');
@@ -243,6 +333,7 @@ function frame(t:number){
   motorSound.update(driving===undefined||document.hidden?undefined:pool.cars[driving],input().forward);
   if(started){
     const m=input();
+    if(solo)updateLocalCar(dt);
     const motion={x,y,z,vy,grounded,jumpHeld,interactHeld};
     physics!.updateScenery([{x,z}]);
     advanceCabin(physics!.cabin,dt);
@@ -257,9 +348,35 @@ function frame(t:number){
       interactionHint.classList.add('visible');
       cross.classList.remove('visible');
     }else{
-      physics!.move('local',motion,m,dt);
+      if(driving===undefined)physics!.move('local',motion,m,dt);
       ({x,y,z,vy,grounded,jumpHeld,interactHeld}=motion);
-      world.setView(x,y,z,yaw,pitch);
+      if(thirdPerson&&driving===undefined){
+        self.set(x,y-.26,z);
+        cameraOffset.set(Math.sin(yaw)*Math.cos(pitch),-Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch));
+        cameraRay.set(self,cameraOffset);cameraRay.far=5.4;
+        cameraHits.length=0;
+        // Buildings use cheap ray tests instead of creating another physics world.
+        for(const b of BUILDINGS){
+          if(!b.rings.length)continue;
+          const dx=x-b.x,dz=z-b.z;
+          if(Math.hypot(dx,dz)>Math.max(b.w,b.d)+10)continue;
+          const near=cameraRay.ray.distanceToPoint(new THREE.Vector3(b.x,y-.4,b.z));
+          if(near<Math.max(b.w,b.d)*.65){cameraDistance=2.1;break;}else cameraDistance=4.8;
+        }
+        cameraOffset.multiplyScalar(cameraDistance);
+        const desired=self.clone().add(cameraOffset);
+        const floor=groundHeight(desired.x,desired.z)+.28;
+        desired.y=Math.max(desired.y,floor);
+        world.setView(desired.x,desired.y,desired.z,yaw,pitch);
+        cameraTarget.set(x,y-.05,z);world.camera.lookAt(cameraTarget);
+        if(localAvatar){
+          localAvatar.visible=true;localAvatar.position.set(x,y-EYE_HEIGHT,z);localAvatar.rotation.y=yaw;
+          animateAvatar(localAvatar,dt,Math.hypot(m.forward,m.strafe)*(m.sprint?9.5:5.4));
+        }
+      }else{
+        if(localAvatar)localAvatar.visible=false;
+        world.setView(x,y,z,yaw,pitch);
+      }
       const foot=y-EYE_HEIGHT;
       const c=physics!.cabin;
       const inLift=inside(x,z),landing=atLanding(x,z,foot);
@@ -280,8 +397,10 @@ function frame(t:number){
     heading.textContent=`${['N','NE','E','SE','S','SW','W','NW'][Math.round((((-yaw%(2*Math.PI))+(2*Math.PI))%(2*Math.PI))/(Math.PI/4))%8]} ${String(Math.round(((-yaw%(2*Math.PI))+(2*Math.PI))%(2*Math.PI)*180/Math.PI)).padStart(3,'0')}°`;
     coords.textContent=String(Math.round(x))+' E · '+String(Math.round(z))+' N';
 
-    destination.textContent=districts[district(x,z)].name+'　·　'+guide.update(x,z,yaw,t)+'　 M 地图';
-    sendInput(t);
+    const localRegion=z< -1900?(SITES.map(s=>({s,d:Math.hypot(x-s.x,z-s.z)})).sort((a,b)=>a.d-b.d)[0].s.name):districts[district(x,z)].name;
+    destination.textContent=localRegion+'　·　'+guide.update(x,z,yaw,t)+'　 M 地图';
+    if(!solo)sendInput(t);
+    discover();
   } else {
     // Public art-direction cameras never grant gameplay or server authority.
     const showcase=previewParameters.get('showcase');
@@ -292,7 +411,28 @@ function frame(t:number){
       beach:[-459,7,44,2.28,.04],park:[421,6,-274,.12,.05],skyline:[130,178,-309,.99,-.255],ridge:[70,75,-1700,3.1,-.17],
       bay:[-180,60,107,-.82,-.18],lift:[38,5.26,-141,0,0]
     };
-    if(demo){
+    const siteViews:Record<string,[number,number,number,number,number]>={
+      whisper:[-465,132,-2367,.31,-.14],mirror:[-2080,77,-1960,0,-.10],wetland:[-3070,58,-1745,0,-.20],
+      canyon:[2150,183,-2880,0,-.18],watch:[2632,281,-4145,-.1,-.15],summit:[470,465,-5560,0,-.16],
+      lake:[-1490,230,-1810,.70,-.18],frontier:[-180,380,-2130,.42,-.24],avatar:[0,0,0,0,0]
+    };
+    const scenicTargets:Record<string,[number,number,number]>=Object.fromEntries(SITES.map(s=>[s.id,[s.x,terrainHeight(s.x,s.z)+5,s.z]]));
+    scenicTargets.mirror=[-2080,terrainHeight(-2080,-2130)+5,-2130];
+    scenicTargets.lake=[-1840,58,-2560];
+    for(const [name,view] of Object.entries(siteViews)){
+      const target=scenicTargets[name];
+      if(target){view[1]=terrainHeight(view[0],view[2])+14;
+        view[3]=Math.atan2(view[0]-target[0],view[2]-target[2]);
+        view[4]=Math.atan2(target[1]-view[1],Math.hypot(view[0]-target[0],view[2]-target[2]));}
+      views[name]=view;
+    }
+    if(showcase==='avatar'){
+      if(!localAvatar){localAvatar=createAvatar(appearance);world.scene.add(localAvatar);}
+      localAvatar.visible=true;localAvatar.position.set(28,groundHeight(28,-48),-48);localAvatar.rotation.y=Math.PI;
+      animateAvatar(localAvatar,dt,3.5);
+      world.setView(29.8,6.55,-42.8,-2.78,.04);
+      world.camera.lookAt(28,6.1,-48);
+    }else if(demo){
       const slope=showcase==='grade';
       const yaw=slope?-.56:Math.PI/2;
       const pitch=slope?Math.atan(.17):0;
@@ -319,7 +459,7 @@ function frame(t:number){
   }
   elevator.update(physics?.cabin??idleCabin(),world.camera.position.x,world.camera.position.z);
   cockpit.mirror(world.renderer,world.scene,t);
-  world.render(dt);
+  if(!renderPaused)world.render(dt);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

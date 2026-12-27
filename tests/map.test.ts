@@ -8,11 +8,11 @@ import { PhysicsRuntime, groundHeight, EYE_HEIGHT } from '../shared/physics.js';
 import { generateChunk } from '../client/chunk.js';
 import { withinWorld } from '../client/terrain-data.js';
 
-test('the v1 world is strictly bounded and terrain stays deterministic', () => {
-  assert.equal(WORLD_LIMIT,1968);
+test('the continental world is strictly bounded and terrain stays deterministic', () => {
+  assert.equal(WORLD_LIMIT,6144);
   assert.equal(CHUNK_SIZE,96);
-  assert.ok(withinWorld(20,20));
-  assert.equal(withinWorld(21,0),false);
+  assert.ok(withinWorld(63,63));
+  assert.equal(withinWorld(65,0),false);
   for(const z of [-1900,-1100,-700,-300,0,750,1500,1900]){
     for(const x of [-1900,-900,-200,30,700,1600,1900]){
       assert.ok(Number.isFinite(terrainHeight(x,z)));
@@ -31,6 +31,11 @@ test('terrain meshes generate at every LOD and agree with server-side height', a
       const steps=32/(2**lod);
       assert.equal(decoded.positions.length/3,(steps+1)*(steps+1)+4*(steps+1));
       assert.ok(decoded.indices.length>0);
+      const geometry=new (await import('three')).BufferGeometry();
+      const BufferAttribute=(await import('three')).BufferAttribute;
+      geometry.setAttribute('position',new BufferAttribute(decoded.positions,3));
+      geometry.setIndex(new BufferAttribute(decoded.indices,1));geometry.computeVertexNormals();
+      assert.ok(geometry.attributes.normal.getY(0)>0,'walkable terrain faces upwards, not into the ground');
       assert.ok(decoded.colors.every(Number.isFinite));
       for(let j=0;j<=steps;j+=Math.max(1,Math.floor(steps/4))){
         for(let i=0;i<=steps;i+=Math.max(1,Math.floor(steps/4))){

@@ -1,9 +1,23 @@
-import { CHUNK_SIZE, WORLD_LIMIT, hash2, terrainHeight, terrainBiome } from '../shared/world';
+import { CHUNK_SIZE, WORLD_LIMIT, hash2, terrainHeight, terrainBiome, noise2 } from '../shared/world';
+import {frontierBiome,nearestRoute} from '../shared/frontier';
 
 export interface TerrainRequest { key:string; cx:number; cz:number; lod:number }
 export interface TerrainResult extends TerrainRequest { positions:Float32Array; colors:Float32Array; indices:Uint32Array }
 const SEGMENTS=[32,16,8];
-function paint(x:number,z:number,h:number):[number,number,number] {
+export function paint(x:number,z:number,h:number):[number,number,number] {
+  if(z< -1950){
+    const biome=frontierBiome(x,z);
+    const variation=noise2(x/43,z/43)*.16+noise2(x/7,z/7)*.055;
+    const palette:Record<string,[number,number,number]>={
+      meadow:[.21,.29,.13],forest:[.105,.19,.115],lake:[.09,.19,.20],wetland:[.16,.23,.12],
+      canyon:[.43,.245,.125],alpine:[.29,.30,.265],snow:[.74,.80,.84],road:[.17,.185,.18]
+    };
+    const c=palette[biome];
+    const grade=Math.hypot(terrainHeight(x+3,z)-terrainHeight(x-3,z),terrainHeight(x,z+3)-terrainHeight(x,z-3))/6;
+    const rock=Math.max(0,Math.min(1,(grade-.5)*.9));
+    const strata=.84+.16*Math.sin(h*.33+noise2(x/65,z/65)*3);
+    return c.map((v,i)=>Math.max(0,Math.min(1,(v+variation-.09)*(1-rock)+([.31,.30,.275][i]+variation*.3)*rock)*(biome==='canyon'?strata:1))) as [number,number,number];
+  }
   const biome=terrainBiome(x,z);
   const scatter=hash2(x*.38,z*.41)*.09-.045;
   const colors:Record<string,[number,number,number]>={
@@ -41,6 +55,7 @@ export function createTerrainData(req:TerrainRequest):TerrainResult {
   }
   for(let iz=0;iz<n;iz++)for(let ix=0;ix<n;ix++){
     const a=iz*(n+1)+ix,b=a+n+1;
+    // In Three.js XZ coordinates (a->b is +Z, a->a+1 is +X), +Z cross +X is +Y.
     triangles.push(a,b,a+1,b,b+1,a+1);
   }
   // Vertical skirts hide LOD T-junctions without modifying shared edge heights.

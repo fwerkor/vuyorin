@@ -1,5 +1,6 @@
 import {Quaternion,Vector3} from 'three';
 import type {Car} from './drive.js';
+import {fleet} from './drive.js';
 import {onRidge} from './atlas.js';
 import {resort} from './resort.js';
 import {idleCabin,inside,cabinPose} from './elevator.js';
@@ -9,6 +10,7 @@ let RAPIER: RapierModule;
 import type { ClientInput } from './protocol.js';
 import { BUILDINGS, sceneryForChunk } from './city.js';
 import { haloInterior, haloSupportHeight, HALO_LIFT, isHalo } from './halo.js';
+import {landmarkColliders,authoredGround} from './landmarks.js';
 import { CHUNK_SIZE, CITY_BASE, SEA_LEVEL, clampWorld, isCity, terrainHeight, wrapAngle } from './world.js';
 
 export const EYE_HEIGHT=1.7;
@@ -24,7 +26,9 @@ type Collider=import('@dimforge/rapier3d-compat').Collider;
 interface Actor { collider:Collider; }
 const physicsGravity=17.5;
 export function groundHeight(x:number,z:number):number {
-  return onRidge(x,z)?terrainHeight(x,z)+.18:isCity(x,z) ? CITY_BASE+.18 : Math.max(terrainHeight(x,z),SEA_LEVEL-1.35);
+  const terrain=onRidge(x,z)?terrainHeight(x,z)+.18:isCity(x,z) ? CITY_BASE+.18 : terrainHeight(x,z)+.12;
+  const authored=authoredGround(x,z);
+  return Math.max(terrain,authored??-Infinity,SEA_LEVEL-1.35);
 }
 
 /** Physically simulated, shared between the authoritative server and client prediction. */
@@ -97,11 +101,21 @@ export class PhysicsRuntime {
       this.world.createCollider(shape.setTranslation(28+p.x,CITY_BASE+p.y,-140+p.z));
     }
     for(const p of wheelFeet)this.addBox(p.x,CITY_BASE+1.8,p.z,2.2,3.6,1.85);
+    for(const p of landmarkColliders()){
+      const shape=p.kind==='cylinder'?RAPIER.ColliderDesc.cylinder(p.h/2,p.w/2):RAPIER.ColliderDesc.cuboid(p.w/2,p.h/2,p.d/2);
+      this.world.createCollider(shape.setTranslation(p.x,p.y,p.z));
+    }
+    const drivable=new Set(fleet().map(c=>c.x.toFixed(3)+','+c.z.toFixed(3)));
     for(const f of fixtures){
+      if(drivable.has(f.x.toFixed(3)+','+f.z.toFixed(3)))continue;
       const shape=RAPIER.ColliderDesc.cuboid(f.w/2,f.h/2,f.d/2).setTranslation(f.x,streetY+f.h/2,f.z);
       shape.setRotation({x:0,y:Math.sin(f.yaw/2),z:0,w:Math.cos(f.yaw/2)});
       const col=this.world.createCollider(shape);
       if(f.kind==="auto")this.autos.push(col);
+    }
+    for(const c of fleet()){
+      const col=this.world.createCollider(RAPIER.ColliderDesc.cuboid(.93,1.5/2,4.45/2).setTranslation(c.x,c.y+.75,c.z));
+      col.setRotation({x:c.q[0],y:c.q[1],z:c.q[2],w:c.q[3]});this.autos.push(col);
     }
     this.world.step();
   }
@@ -236,6 +250,10 @@ export class PhysicsRuntime {
     const previousFeet=s.y-EYE_HEIGHT;
     const authored=haloSupportHeight(s.x,s.z,previousFeet);
     const floor=inside(s.x,s.z)?pose.y:Math.max(groundHeight(s.x,s.z),authored??-Infinity);
+    // Timber decks are step-free and use the exact same surface as the client.
+    if(s.grounded&&floor>previousFeet&&floor-previousFeet<4.5){
+      s.y=floor+EYE_HEIGHT;s.vy=0;
+    }
     if(s.grounded&&previousFeet>floor+.32)s.grounded=false;
     s.vy-=physicsGravity*step;
     s.y+=s.vy*step;
