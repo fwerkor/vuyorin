@@ -453,8 +453,8 @@ function frame(t:number){
   const previewPending=mode==='menu'&&lastMenuDraw===0&&world.previewReady;
   if(mode==='menu'&&!lastMenuDraw){
     world.prepare(t);
-    if(world.loadFailed){introState.textContent='部分地形加载失败，仍可自由探索；进入后会自动重试。';}
-    else if(!world.previewReady&&!started)introState.textContent='正在准备附近的世界 · 可直接自由探索';
+    if(world.loadFailed){introState.textContent='部分地形加载失败，进入在线世界后会自动重试。';}
+    else if(!world.previewReady&&!started)introState.textContent='正在准备附近的在线世界';
   }
   if(!renderPaused&&shouldRenderFrame(mode,lastRender,t,world.slowDevice,previewPending)){
     cockpit.mirror(world.renderer,world.scene,t);
