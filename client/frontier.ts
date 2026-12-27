@@ -36,12 +36,6 @@ function roadChunk(cx:number,cz:number,lod:number,heightAt:(x:number,z:number)=>
   const pos:number[]=[],colors:number[]=[],uv:number[]=[],indices:number[]=[];
   const step=lod===0?4:lod===1?8:16;
   const x0=cx*CHUNK_SIZE-CHUNK_SIZE/2,z0=cz*CHUNK_SIZE-CHUNK_SIZE/2;
-  const samples:{r:ReturnType<typeof nearestRoute>;x:number;z:number}[]=[];
-  for(let j=0;j<=CHUNK_SIZE/step;j++)for(let i=0;i<=CHUNK_SIZE/step;i++){
-    const x=x0+i*step,z=z0+j*step,r=nearestRoute(x,z);
-    if(r.distance<r.width*.5+step)samples.push({r,x,z});
-  }
-  if(!samples.length)return null;
   for(const route of ROUTES){
     for(let p=0;p<route.points.length-1;p++){
       const a=route.points[p],b=route.points[p+1];
@@ -50,18 +44,34 @@ function roadChunk(cx:number,cz:number,lod:number,heightAt:(x:number,z:number)=>
       const length=Math.hypot(b[0]-a[0],b[1]-a[1]),n=Math.max(2,Math.ceil(length/step));
       const dx=(b[0]-a[0])/length,dz=(b[1]-a[1])/length,nx=dz,nz=-dx;
       for(let i=0;i<n;i++){
-        const t=i/n,q=(i+1)/n;
-        const ax=a[0]+(b[0]-a[0])*t,az=a[1]+(b[1]-a[1])*t,ay=a[2]+(b[2]-a[2])*t+.12;
-        const bx=a[0]+(b[0]-a[0])*q,bz=a[1]+(b[1]-a[1])*q,by=a[2]+(b[2]-a[2])*q+.12;
+        const q=Math.min(1,(i+1)/n),aq=i/n;
+        const ax=a[0]+(b[0]-a[0])*aq,az=a[1]+(b[1]-a[1])*aq;
+        const bx=a[0]+(b[0]-a[0])*q,bz=a[1]+(b[1]-a[1])*q;
         // Split shoulder, asphalt and center stripe so roads remain legible at altitude.
         for(const [lo,hi,color] of [[-.5,-.46,'#a39a81'],[-.46,-.07,'#303b3d'],[-.07,.07,'#bda36a'],[.07,.46,'#303b3d'],[.46,.5,'#a39a81']] as const){
-          const base=pos.length/3,c=new T.Color(color);
-          for(const [x,y,z,w] of [[ax,ay,az,lo],[ax,ay,az,hi],[bx,by,bz,lo],[bx,by,bz,hi]]){
-            const px=x+nx*route.width*w,pz=z+nz*route.width*w;
-            const py=heightAt(px,pz)+.045;
-            pos.push(px,py,pz);colors.push(c.r,c.g,c.b);uv.push(w*route.width,(x+z)/5);
+          // Clip each strip against this tile; duplicated road geometry must never form sky bridges.
+          const corners:[number,number][]=[[lo,0],[hi,0],[hi,1],[lo,1]];
+          let polygon=corners.map(([w,t])=>[ax+(bx-ax)*t+nx*route.width*w,az+(bz-az)*t+nz*route.width*w]);
+          for(const [axis,bound,keepGreater] of [[0,cx*CHUNK_SIZE-CHUNK_SIZE/2,true],[0,cx*CHUNK_SIZE+CHUNK_SIZE/2,false],[1,cz*CHUNK_SIZE-CHUNK_SIZE/2,true],[1,cz*CHUNK_SIZE+CHUNK_SIZE/2,false]] as const){
+            const clipped:number[][]=[];
+            for(let k=0;k<polygon.length;k++){
+              const current=polygon[k],next=polygon[(k+1)%polygon.length];
+              const inside=(p:number[])=>keepGreater?p[axis]>=bound:p[axis]<=bound;
+              if(inside(current))clipped.push(current);
+              if(inside(current)!==inside(next)){
+                const f=(bound-current[axis])/(next[axis]-current[axis]);
+                clipped.push([current[0]+(next[0]-current[0])*f,current[1]+(next[1]-current[1])*f]);
+              }
+            }
+            polygon=clipped;if(polygon.length<3)break;
           }
-          indices.push(base,base+2,base+1,base+1,base+2,base+3);
+          if(polygon.length<3)continue;
+          const base=pos.length/3,c=new T.Color(color);
+          for(const [px,pz] of polygon){
+            const py=heightAt(px,pz)+.045;
+            pos.push(px,py,pz);colors.push(c.r,c.g,c.b);uv.push(px/5,pz/5);
+          }
+          for(let k=1;k<polygon.length-1;k++)indices.push(base,base+k+1,base+k);
         }
       }
     }
@@ -77,10 +87,10 @@ function roadChunk(cx:number,cz:number,lod:number,heightAt:(x:number,z:number)=>
 function sandstoneGeometry(){
   const pos:number[]=[],colors:number[]=[],idx:number[]=[],rings=18,sides=11;
   for(let j=0;j<rings;j++){
-    const t=j/(rings-1),terrace=1-.46*t-.12*Math.floor(t*5);
+    const t=j/(rings-1),terrace=1.32-.72*t-.1*Math.floor(t*5);
     for(let i=0;i<sides;i++){
       const a=i/sides*Math.PI*2,r=terrace*(.85+hash2(i,j)*.22);
-      pos.push(Math.cos(a)*r,t,Math.sin(a)*r);
+      pos.push(Math.cos(a)*r,t-.08,Math.sin(a)*r);
       const band=j%4===0?new T.Color('#775039'):new T.Color().setHSL(.065,.37,.38+hash2(i,j)*.16);
       colors.push(band.r,band.g,band.b);
       if(j<rings-1){const a=j*sides+i,b=j*sides+(i+1)%sides;idx.push(a,b,a+sides,b,b+sides,a+sides);}
@@ -134,11 +144,11 @@ export function frontierChunk(cx:number,cz:number,lod:number,heightAt:(x:number,
   // Natural landmarks are sparse at distance and resolve into strata near the player.
   if(cx>16&&cx<31&&cz< -30&&cz> -45){
     const spires:T.Matrix4[]=[],tints:T.Color[]=[];
-    for(let i=0;i<9;i++){
+    for(let i=0;i<5;i++){
       const x=cx*CHUNK_SIZE+(hash2(cx+i,cz)*2-1)*42,z=cz*CHUNK_SIZE+(hash2(i,cz-cx)*2-1)*42;
       if(nearestRoute(x,z).distance<22)continue;
       const h=18+hash2(x,z)*39;
-      dummy.position.set(x,heightAt(x,z)+h*.4,z);dummy.rotation.set(.03,hash2(i,3)*6,.05);
+      dummy.position.set(x,heightAt(x,z)+h*.36,z);dummy.rotation.set(.03,hash2(i,3)*6,.05);
       dummy.scale.set(5+hash2(i,6)*7,h,6+hash2(i,4)*6);dummy.updateMatrix();spires.push(dummy.matrix.clone());
       tints.push(new T.Color().setHSL(.065,.34,.32+hash2(i,8)*.15));
     }
@@ -179,6 +189,20 @@ export function frontierChunk(cx:number,cz:number,lod:number,heightAt:(x:number,
         arch.box('lamp',x+side*12,y+3.5,z+17.7,.35,.55,.35);
       }
       arch.box('stone',x-9,y+11.5,z-4,2,5,2);
+      // Trailhead clearing, map lectern and a sheltered picnic table.
+      arch.box('stone',x+25,y+.12,z+3,18,.24,14);
+      for(const sx of [-1,1])for(const sz of [-1,1])arch.box('timber',x+25+sx*7,y+2,z+3+sz*5,.24,4,.24);
+      arch.box('copper',x+25,y+4.1,z+3,19,.25,15);
+      arch.box('timber',x+25,y+1,z+3,6,.22,2.1);
+      for(const side of [-1,1])arch.box('timber',x+25,y+.55,z+3+side*2.6,6,.18,1.2);
+      arch.box('timber',x+18,y+1.4,z+8,.18,2.8,.18);
+      arch.box('dark',x+18,y+2.65,z+8,3.2,.16,2.3);
+      arch.box('white',x+18,y+2.76,z+8,2.9,.03,2);
+      for(const dx of [-6,6]){
+        arch.box('stone',x+dx,y+.23,z+18,1.3,.46,1.3);
+        arch.box('dark',x+dx,y+1.2,z+18,.14,1.7,.14);
+        arch.box('lamp',x+dx,y+2,z+18,.45,.35,.45);
+      }
     }else if(s.kind==='village'){
       for(const [dx,dz,w,d,h] of [[-30,4,25,17,10],[12,18,30,18,13],[35,-15,20,17,8],[-7,-26,21,18,9]]){
         const bx=x+dx,bz=z+dz;
@@ -196,6 +220,27 @@ export function frontierChunk(cx:number,cz:number,lod:number,heightAt:(x:number,
         arch.box('timber',bx,y+h+4.5,bz,1.1,4,1.1);
       }
       arch.box('timber',x-2,y+.16,z+52,122,.32,7);
+      // Piles, bracing and mooring cleats visibly support the waterfront walkway.
+      for(let i=-10;i<=10;i++){
+        const xx=x-2+i*5.8;
+        for(const side of [-1,1]){
+          arch.box('timber',xx,y-1.5,z+52+side*2.7,.32,3.8,.32);
+          if(i%3===0)arch.box('dark',xx,y+.43,z+52+side*2.45,.32,.18,.42);
+        }
+      }
+      for(const dx of [-38,35]){
+        arch.box('timber',x+dx,y+.12,z+67,5.6,.24,31);
+        for(const dz of [58,68,79])for(const side of [-1,1])
+          arch.box('timber',x+dx+side*2.35,y-1.3,z+dz,.27,3.5,.27);
+        arch.box('timber',x+dx,y+.75,z+81,5.6,1.15,.22);
+      }
+      // Two small shore shelters and a footpath make the settlement readable from the lake.
+      for(const dx of [-50,51]){
+        arch.box('stone',x+dx,y+.09,z+30,10,.18,9);
+        for(const sx of [-1,1])for(const sz of [-1,1])arch.box('timber',x+dx+sx*4,y+1.9,z+30+sz*3.4,.2,3.8,.2);
+        arch.box('copper',x+dx,y+4,z+30,11,.32,10);
+        arch.box('timber',x+dx,y+.65,z+30,5,.24,1.2);
+      }
       for(let i=-10;i<=10;i++)for(const side of [-1,1])
         arch.box('timber',x-2+i*5.8,y+.85,z+52+side*3.2,.17,1.5,.17);
       for(const dx of [-50,48]){
@@ -218,6 +263,13 @@ export function frontierChunk(cx:number,cz:number,lod:number,heightAt:(x:number,
       arch.box('roof',x,y+9,z,16,1,15);arch.box('glass',x,y+5.1,z+6.1,10,3.6,.1);
       for(let i=-2;i<=2;i++)arch.box('dark',x+i*2.3,y+5.1,z+6.19,.13,3.9,.15);
       arch.box('dark',x+4,y+13,z,.19,9,.19);arch.box('red',x+5.7,y+15.5,z,3.4,1.5,.04);
+    }else if(s.kind==='canyon'){
+      arch.box('stone',x,y+.15,z+14,30,.3,14);
+      for(let i=-7;i<=7;i++)arch.box('timber',x+i*2,y+1,z+21,.15,1.8,.15);
+      arch.box('timber',x,y+1.85,z+21,30,.18,.2);
+      for(const dx of [-11,11])arch.box('timber',x+dx,y+1.85,z+14,.18,.18,14);
+      arch.box('dark',x+6,y+1.5,z+16,.16,2.7,.16);
+      arch.box('glass',x+6,y+2.8,z+15.5,.65,.4,1.4);
     }else if(s.kind==='wetland'){
       for(let i=0;i<30;i++){
         const xx=x+i*5-75,yy=terrainHeight(xx,z);

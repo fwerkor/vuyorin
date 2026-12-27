@@ -28,7 +28,7 @@ export class MotorPool{
   private anchor={x:Infinity,z:Infinity};
   private layers:T.InstancedMesh[]=[];
   private wheels:T.InstancedMesh[]=[];
-  private spin=new Float32Array(this.cars.length);
+  private spin=new Float32Array(Math.max(...this.cars.map(c=>c.id))+1);
   constructor(scene:T.Scene){
     const n=this.cars.length;
     const add=(g:T.BufferGeometry,color:string,metal=.25,wheel=false)=>{

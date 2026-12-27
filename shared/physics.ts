@@ -106,6 +106,7 @@ export class PhysicsRuntime {
       this.world.createCollider(shape.setTranslation(p.x,p.y,p.z));
     }
     const drivable=new Set(fleet().map(c=>c.x.toFixed(3)+','+c.z.toFixed(3)));
+    const garageCars=fleet();
     for(const f of fixtures){
       if(drivable.has(f.x.toFixed(3)+','+f.z.toFixed(3)))continue;
       const shape=RAPIER.ColliderDesc.cuboid(f.w/2,f.h/2,f.d/2).setTranslation(f.x,streetY+f.h/2,f.z);
@@ -113,7 +114,7 @@ export class PhysicsRuntime {
       const col=this.world.createCollider(shape);
       if(f.kind==="auto")this.autos.push(col);
     }
-    for(const c of fleet()){
+    for(const c of garageCars){
       const col=this.world.createCollider(RAPIER.ColliderDesc.cuboid(.93,1.5/2,4.45/2).setTranslation(c.x,c.y+.75,c.z));
       col.setRotation({x:c.q[0],y:c.q[1],z:c.q[2],w:c.q[3]});this.autos.push(col);
     }

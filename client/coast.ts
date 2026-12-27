@@ -28,12 +28,14 @@ class Assembly{
   }
 }
 export class Seafront{
+  readonly group=new T.Group();
   private wheel:T.Mesh;
   private cars:T.Mesh[]=[];
   private root=new T.Group();
-  constructor(scene:T.Scene){
+  constructor(scene:T.Object3D){
+    this.group.name='azure-coast-seafront';scene.add(this.group);
     const rim=new Assembly(),supports=new Assembly();
-    this.root.position.set(WHEEL.x,CITY_BASE+36,WHEEL.z);scene.add(this.root);
+    this.root.position.set(WHEEL.x,CITY_BASE+36,WHEEL.z);this.group.add(this.root);
     for(const a of [-1,1]){
       for(const r of [29,31])rim.add(new T.TorusGeometry(r,.18,6,80),ivory,0,0,a*1.7);
       for(const b of [-1,1])supports.tube(ivory,.72,0,0,a*3,b*11,-36,a*6);
@@ -71,7 +73,7 @@ export class Seafront{
           g.computeVertexNormals();boats.add(g,a===1&&i%3===0?red:ivory,x,0,z);
         }
       }
-      scene.add(boats.mesh());
+      this.group.add(boats.mesh());
       const beach=new Assembly();
       for(let j=0;j<17;j++){
         const x=center+j*8,z=40+hash2(x,5)*10,y=terrainHeight(x,z);
@@ -80,7 +82,7 @@ export class Seafront{
         beach.add(new T.ConeGeometry(1.72,.76,12),j%2?red:ivory,x,y+2.28,z);
         for(const a of [-1,1])beach.box(ivory,x+a*.7,y+.18,z+.58,.73,.16,1.92);
       }
-      scene.add(beach.mesh());
+      this.group.add(beach.mesh());
     }
   }
   update(t:number){

@@ -25,6 +25,11 @@ export function frontierHeight(x:number,z:number):number{
   }
   const wet=Math.sqrt(((x+3060)/650)**2+((z+1860)/540)**2);
   if(wet<1.4)h+=(34+fbm(x/85,z/85)*7-h)*(1-smoothstep(.52,1.4,wet));
+  // Multi-scale erosion adds channels and broken shoulders, not uniform smooth cones.
+  const slope=Math.hypot(noise2((x+8)/710,z/710)-noise2((x-8)/710,z/710),noise2(x/710,(z+8)/710)-noise2(x/710,(z-8)/710))*6;
+  h+=(noise2(x/24,z/24)-.5)*Math.min(7,slope*2.1);
+  const gully=Math.abs(noise2(x/155+5,z/155-8)-.5);
+  h-=Math.exp(-gully*gully*750)*4.5*smoothstep(120,300,h);
   // Cut a winding, traversable canyon through the eastern mesas.
   if(x>850&&z<-2250&&z>-4200){
     const river=1820+Math.sin((z+2900)/350)*360;

@@ -11,15 +11,17 @@ import { GameWorld } from './world';
 import { AvatarPreview } from './avatar-preview';
 import { createAvatar, animateAvatar } from './avatar';
 import {SITES} from '../shared/frontier';
+import {recordFieldNote,trailheadDistance} from '../shared/field-notes';
 import * as THREE from 'three';
 import {Garage} from '../shared/drive';
 import { SPAWN, wrapAngle, terrainHeight } from '../shared/world';
-import { BUILDINGS } from '../shared/city';
 import { PhysicsRuntime, groundHeight, EYE_HEIGHT } from '../shared/physics';
 import { HALO_LEVELS, haloFloorIndex } from '../shared/halo';
 import { DEFAULT_APPEARANCE, HEAD_STYLES, BODY_STYLES, PACK_STYLES, safeAppearance, type Appearance } from '../shared/appearance';
 import type { ClientInput, ServerMessage, PlayerState } from '../shared/protocol';
 import { isMoving, reconcileSelf, shouldSendInput, welcomeSelf } from '../shared/movement-sync';
+import {shouldRenderFrame} from './render-policy';
+import {previewParameters} from './preview';
 
 const canvas=document.getElementById('world') as HTMLCanvasElement;
 const world=new GameWorld(canvas);
@@ -35,7 +37,6 @@ const self=new THREE.Vector3(),cameraTarget=new THREE.Vector3(),cameraOffset=new
 let discoveryTimer:ReturnType<typeof setTimeout>|undefined;
 let cameraDistance=4.8;
 const cameraRay=new THREE.Raycaster();
-const cameraHits:THREE.Intersection[]=[];
 const discovered=new Set<string>();
 try{for(const id of JSON.parse(localStorage.getItem('vuyorin:discoveries')||'[]'))discovered.add(id);}catch{/* local progress is optional */}
 function discover(){
@@ -63,7 +64,6 @@ function updateLocalCar(dt:number){
   }
   localGarage.changed.clear();
 }
-const previewParameters=new URLSearchParams(location.search);
 if(previewParameters.has('showcase') && previewParameters.get('clean')==='1')
   document.body.classList.add('showcase-clean');
 const intro=document.getElementById('intro')!;
@@ -241,6 +241,7 @@ async function start(local=false){
   }
   enter.disabled=false;
   started=true;intro.classList.add('hidden');hint.classList.add('visible');
+  world.enterWorld();lastRender=0;
   if(!solo)connect();canvas.requestPointerLock?.();
 }
 enter.addEventListener('click',()=>start(false));
@@ -267,6 +268,11 @@ document.addEventListener('keydown',e=>{
   if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();
   if(started&&!e.repeat&&e.code==='KeyM'){releaseAllInputs();guide.toggle();return;}
   if(guide.visible){if(!e.repeat)guide.key(e.code);return;}
+  if(started&&!e.repeat&&e.code==='KeyE'&&trailheadDistance(x,z)<7){
+    const note=recordFieldNote({x,z},[...discovered]);
+    showToast('探索日志已记录 · '+note.region+'· '+Math.round(x)+' E / '+Math.round(z)+' N');
+    return;
+  }
   if(started&&!e.repeat&&e.code==='KeyV'&&driving===undefined){
     thirdPerson=!thirdPerson;if(localAvatar)localAvatar.visible=thirdPerson;
     showToast(thirdPerson?'第三人称 · 人物与动作':'第一人称 · 沉浸探索');
@@ -320,10 +326,12 @@ if(import.meta.env.DEV){
   (window as unknown as {__game:object}).__game={
     state:()=>({started,solo,thirdPerson,driving,x,y,z,heading:heading.textContent,discovered:[...discovered],stats:world.stats(),
       cars:pool.cars.map(c=>({id:c.id,x:c.x,y:c.y,z:c.z,speed:c.speed,driver:c.driver}))}),
-    pause:()=>{renderPaused=true;},resume:()=>{renderPaused=false;}
+    pause:()=>{renderPaused=true;},resume:()=>{renderPaused=false;lastRender=0;lastMenuDraw=0;}
   };
 }
 let renderPaused=false;
+let lastRender=0;
+let lastMenuDraw=0;
 function frame(t:number){
   const dt=Math.min(.05,(t-lastFrame)/1000);lastFrame=t;
   const demo=!started&&['cockpit','footwell','backseat','grade'].includes(previewParameters.get('showcase')??'');
@@ -334,6 +342,7 @@ function frame(t:number){
   if(started){
     const m=input();
     if(solo)updateLocalCar(dt);
+    world.prepare(t);
     const motion={x,y,z,vy,grounded,jumpHeld,interactHeld};
     physics!.updateScenery([{x,z}]);
     advanceCabin(physics!.cabin,dt);
@@ -354,15 +363,7 @@ function frame(t:number){
         self.set(x,y-.26,z);
         cameraOffset.set(Math.sin(yaw)*Math.cos(pitch),-Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch));
         cameraRay.set(self,cameraOffset);cameraRay.far=5.4;
-        cameraHits.length=0;
-        // Buildings use cheap ray tests instead of creating another physics world.
-        for(const b of BUILDINGS){
-          if(!b.rings.length)continue;
-          const dx=x-b.x,dz=z-b.z;
-          if(Math.hypot(dx,dz)>Math.max(b.w,b.d)+10)continue;
-          const near=cameraRay.ray.distanceToPoint(new THREE.Vector3(b.x,y-.4,b.z));
-          if(near<Math.max(b.w,b.d)*.65){cameraDistance=2.1;break;}else cameraDistance=4.8;
-        }
+        cameraDistance=world.cameraClearance(self,cameraOffset,4.8);
         cameraOffset.multiplyScalar(cameraDistance);
         const desired=self.clone().add(cameraOffset);
         const floor=groundHeight(desired.x,desired.z)+.28;
@@ -383,6 +384,8 @@ function frame(t:number){
       cross.classList.toggle('visible',world.hasInteractionTarget(x,y,z)||inLift||landing);
       if(closestCar(pool.cars,{x,y,z})){
         interactionHint.textContent='F　上车驾驶';interactionHint.classList.add('visible');
+      }else if(trailheadDistance(x,z)<7){
+        interactionHint.textContent='E　在探索日志中记录此地';interactionHint.classList.add('visible');
       }else if(landing||inLift){
         const pose=cabinPose(c);
         interactionHint.textContent=c.duration
@@ -458,8 +461,13 @@ function frame(t:number){
     interactionHint.classList.remove('visible');
   }
   elevator.update(physics?.cabin??idleCabin(),world.camera.position.x,world.camera.position.z);
-  cockpit.mirror(world.renderer,world.scene,t);
-  if(!renderPaused)world.render(dt);
+  const mode=document.hidden?'hidden':guide.visible?'map':started?'play':'menu';
+  const previewDrawn=lastMenuDraw>0&&world.previewReady;
+  if(mode==='menu'&&!previewDrawn)world.prepare(t);
+  if(!renderPaused&&shouldRenderFrame(mode,lastRender,t,world.slowDevice,previewDrawn)){
+    cockpit.mirror(world.renderer,world.scene,t);
+    world.render(dt);lastRender=t;if(mode==='menu')lastMenuDraw=t;
+  }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

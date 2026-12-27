@@ -42,7 +42,8 @@ export function makeScenery(treesAll: ScenicTree[], rocksAll: ScenicRock[], lod:
       dummy.rotation.set((hash2(t.x,4)-.5)*.09,t.scale*17,(hash2(t.z,5)-.5)*.08);
       const y=heightAt?.(t.x,t.z)??t.y;
       dummy.position.set(t.x,y+5.5*t.scale,t.z);
-      dummy.scale.set(t.scale*(.83+hash2(t.x,t.z)*.3),t.scale*(.84+hash2(t.z,t.x)*.3),t.scale*(.87+hash2(t.x*2,t.z)*.24));dummy.updateMatrix();crowns.setMatrixAt(i,dummy.matrix);crowns.setColorAt(i,new THREE.Color().setScalar(.72+hash2(t.x,t.z)*.52));
+      const leafColor=new THREE.Color().setHSL(.20+hash2(t.z,t.x)*.055,.25+hash2(t.x,9)*.12,.52+hash2(t.z,9)*.22);
+      dummy.scale.set(t.scale*(.83+hash2(t.x,t.z)*.3),t.scale*(.84+hash2(t.z,t.x)*.3),t.scale*(.87+hash2(t.x*2,t.z)*.24));dummy.updateMatrix();crowns.setMatrixAt(i,dummy.matrix);crowns.setColorAt(i,leafColor);
       dummy.position.set(t.x,y+2*t.scale,t.z);
       dummy.updateMatrix();trunks.setMatrixAt(i,dummy.matrix);
     }

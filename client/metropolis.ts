@@ -33,7 +33,7 @@ class ShapeBatch{
   }
 }
 const chalk=new T.Color('#e9e6cf'),ochre=new T.Color('#f6ae38');
-function streets(scene:T.Scene){
+function streets(scene:T.Object3D){
   const paving=new ShapeBatch();
   paving.polygon([[-1088,-1300,1088,-1300,1088,0,-1088,0]],CITY_BASE+.045,chalk,5);
   scene.add(paving.mesh(surface('pavement_02')));
@@ -61,7 +61,7 @@ function streets(scene:T.Scene){
   }
 }
 
-function architecture(scene:T.Scene){
+function architecture(scene:T.Object3D){
   const fronts=designs.map(()=>new ShapeBatch()),units=shops.map(()=>new ShapeBatch());
   const roofs=new ShapeBatch(),stone=new T.Color('#8a857d');
   const sections=new Map<string,{matrix:T.Matrix4,color:T.Color}[]>();
@@ -169,4 +169,7 @@ function architecture(scene:T.Scene){
     mesh.castShadow=mesh.receiveShadow=true;scene.add(mesh);
   }
 }
-export function buildCity(scene:T.Scene){streets(scene);architecture(scene);}
+export function buildCity(parent:T.Object3D):T.Group{
+  const city=new T.Group();city.name='azure-coast-city';
+  streets(city);architecture(city);parent.add(city);return city;
+}

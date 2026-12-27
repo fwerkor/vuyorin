@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { CHUNK_SIZE } from '../shared/world';
+import { CHUNK_SIZE,SPAWN } from '../shared/world';
+import {LAKE} from '../shared/frontier';
 import { withinWorld, type TerrainRequest } from './terrain-data';
 import { generateChunk, type LoadedChunk } from './chunk';
 import { makeCityChunk } from './city';
@@ -44,9 +45,11 @@ export class WorldStreamer {
   private lastRefresh=0;
   private frame=0;
   private failed=new Map<string,number>();
+  private previewMode=false;
+  private scenic=false;
 
   constructor(private scene:THREE.Scene){
-    // Every visible ground triangle belongs to the tile streamer; no overlapping proxy meshes.
+    // Worker preparation starts before the first expensive GPU draw.
     if(typeof Worker!=='undefined'){
       this.worker=new Worker(new URL('./terrain.worker.ts',import.meta.url),{type:'module'});
       this.worker.onmessage=(event:MessageEvent<LoadedChunk|{key:string;error:string}>)=>{
@@ -63,30 +66,29 @@ export class WorldStreamer {
     }
   }
   stats(){return {loaded:this.tiles.size,waiting:this.pending.size,target:this.wanted.size};}
+  visibleGroups(){return [...this.tiles.values()].map(t=>t.group);}
+  configure(x:number,z:number){this.needs(x,z);}
+  preview(scenic=false){this.previewMode=true;this.scenic=scenic;this.configure(SPAWN.x,SPAWN.z);}
+  previewAt(x:number,z:number){this.dirty=true;this.configure(x,z);}
+  enter(){this.previewMode=false;this.dirty=true;}
   private needs(x:number,z:number){
+    if(this.pending.size&&this.previewMode&&!this.scenic)return;
     const cx=Math.round(x/CHUNK_SIZE),cz=Math.round(z/CHUNK_SIZE);
     if(cx===this.centerX&&cz===this.centerZ&&!this.dirty)return;
     this.centerX=cx;this.centerZ=cz;this.dirty=false;
     this.wanted.clear();
     for(let dz=-rings[2];dz<=rings[2];dz++)for(let dx=-rings[2];dx<=rings[2];dx++){
       const dist=Math.hypot(dx,dz);
-      if(dist>rings[2]||!withinWorld(cx+dx,cz+dz))continue;
-      const lod=dist<=rings[0]?0:dist<=rings[1]?1:2;
+      if(dist>((this.previewMode&&!this.scenic)?3:rings[2])||!withinWorld(cx+dx,cz+dz))continue;
+      const lod=dist<=rings[0]?0:dist<=(this.previewMode&&!this.scenic?2:rings[1])?1:2;
       const px=cx+dx,pz=cz+dz,key=px+','+pz;
-      this.wanted.set(key,{key,cx:px,cz:pz,lod});
+      const nearLake=Math.hypot((px*CHUNK_SIZE-LAKE.x)/1.1,pz*CHUNK_SIZE-LAKE.z)<1050;
+      if(nearLake&&lod===2)this.wanted.set(key,{key,cx:px,cz:pz,lod:1});
+      else this.wanted.set(key,{key,cx:px,cz:pz,lod});
     }
     for(const [key,tile] of this.tiles){
       if(this.wanted.has(key))continue;
-      this.scene.remove(tile.group);
-      tile.group.traverse(node=>{
-        if(node instanceof THREE.InstancedMesh)node.dispose();
-        if(node instanceof THREE.Mesh && node.userData.ownedGeometry)node.geometry.dispose();
-        if(node instanceof THREE.Mesh && node.userData.ownedMaterial){
-          const mat=node.material as THREE.MeshBasicMaterial;
-          mat.map?.dispose();mat.dispose();
-        }
-      });
-      tile.geometry.dispose();
+      this.release(tile);
       this.tiles.delete(key);
     }
   }
@@ -115,22 +117,30 @@ export class WorldStreamer {
       group.add(frontierChunk(result.cx,result.cz,result.lod,ground));
       group.add(ecologyChunk(result.cx,result.cz,result.lod,ground));
     }else group.add(makeCityChunk(result.cx,result.cz,result.lod));
-    if(existing){
-      this.scene.remove(existing.group);
-      existing.group.traverse(node=>{
-        if(node instanceof THREE.InstancedMesh)node.dispose();
-        if(node instanceof THREE.Mesh && node.userData.ownedGeometry)node.geometry.dispose();
-        if(node instanceof THREE.Mesh && node.userData.ownedMaterial){
-          const mat=node.material as THREE.MeshBasicMaterial;
-          mat.map?.dispose();mat.dispose();
-        }
-      });
-      existing.geometry.dispose();
-    }
+    if(existing)this.release(existing);
     this.scene.add(group);
     this.tiles.set(result.key,{group,geometry,lod:result.lod});
   }
+  private release(tile:Tile){
+    this.scene.remove(tile.group);
+    tile.group.traverse(node=>{
+      if(!(node instanceof THREE.Mesh))return;
+      if(node instanceof THREE.InstancedMesh){
+        node.dispose();
+      }else if(!node.userData.ownedGeometry){
+        // Primitive geometry belongs to this tile; module-level instanced assets are shared.
+        node.geometry.dispose();
+      }
+      if(node.userData.ownedGeometry)node.geometry.dispose();
+      if(node.userData.ownedMaterial){
+        const mat=node.material as THREE.MeshBasicMaterial;
+        mat.map?.dispose();mat.dispose();
+      }
+    });
+    tile.geometry.dispose();
+  }
   update(x:number,z:number,time:number) {
+    if(this.previewMode&&!this.scenic&&this.tiles.size===this.wanted.size&&this.pending.size===0)return;
     this.frame++;
     this.needs(x,z);
     if(time-this.lastRefresh<24)return;
