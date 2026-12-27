@@ -21,10 +21,11 @@ export interface ClientInput {
   jump: boolean;
   interact?: boolean;
 }
-export type ClientMessage = {type:"vehicle"} | {type:"floor";floor:number} | ClientInput | { type: 'ping'; sent: number } | { type:'appearance'; appearance:Appearance };
+export type ClientMessage = {type:"vehicle";requestId:number} | {type:"floor";floor:number} | ClientInput | { type: 'ping'; sent: number } | { type:'appearance'; appearance:Appearance };
 export type ServerMessage =
   | { type: 'welcome'; id: string; tickRate: number; players: PlayerState[] }
   | { type: 'snapshot'; cars:Car[]; cabin:Cabin; players: PlayerState[]; ack: number; time: number; online: number }
+  | { type: 'vehicleResult'; requestId:number; accepted:boolean; car?:number; message?:string }
   | { type: 'presence'; online: number }
   | { type: 'pong'; sent: number }
   | { type: 'error'; message: string };

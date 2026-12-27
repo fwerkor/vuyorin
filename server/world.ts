@@ -83,11 +83,14 @@ export function attachMultiplayer(server: HTTPServer, physics: PhysicsRuntime,
       let msg: ClientMessage;
       try { msg = JSON.parse(data.toString()) as ClientMessage; } catch { socket.close(1003, 'invalid message'); return; }
       if(actors.get(id)!==actor)return;
-      if(msg?.type==='vehicle'){
-        if(garage.toggle(actor.state)){
+      if(msg?.type==='vehicle' && Number.isSafeInteger(msg.requestId) && msg.requestId>0){
+        const accepted=garage.toggle(actor.state);
+        send(socket,{type:'vehicleResult',requestId:msg.requestId,accepted,car:actor.state.car,
+          message:accepted?undefined:actor.state.car===undefined?'请靠近空车，确保车门前没有遮挡':'请停稳并留出下车空间'});
+        if(accepted){
           actor.lastInputAt=Date.now();actor.vy=0;actor.grounded=true;actor.jumpHeld=false;
           actor.input={...DEFAULT_INPUT,yaw:actor.state.yaw};
-        }else send(socket,{type:'error',message:actor.state.car===undefined?'请靠近空车，确保车门前没有遮挡':'请停稳并留出下车空间'});
+        }
       }else if(msg?.type==='floor' && Number.isInteger(msg.floor)){
         if(actor.state.car!==undefined||physics.cabin.duration)return;
         const feet=(a:Actor)=>({x:a.state.x,z:a.state.z,y:a.state.y-EYE_HEIGHT});

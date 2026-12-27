@@ -1,6 +1,6 @@
 import {makeResort} from './resort';
 import {Seafront} from './coast';
-import {buildCity} from './metropolis';
+import {buildCity,cityDistricts} from './metropolis';
 
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
@@ -37,6 +37,8 @@ export class GameWorld {
   readonly camera: THREE.PerspectiveCamera;
   readonly scene: THREE.Scene;
   private composer: EffectComposer;
+  private bloom:UnrealBloomPass;
+  private fxaa:FXAAPass;
   private water: THREE.Mesh;
   private waterTime: { value: number };
   private shore:Seafront;
@@ -46,20 +48,27 @@ export class GameWorld {
   private sun: THREE.DirectionalLight;
 
   private elapsed = 0;
-  private quality=1;
+  private renderScale=1;
+  private tier:'low'|'balanced'|'high'='balanced';
+  private qualityCooldown=0;
   private frameTime=16;
   private qualityClock=0;
-  private lastQualityChange=0;
   private adaptive=true;
   private lastRegion='';
   private regionElement=document.getElementById('region')!;
   private performanceElement=document.getElementById('performance')!;
   private coastal=new THREE.Group();
+  private districts:ReturnType<typeof cityDistricts>=[];
+  private simplifiedMaterials=new Map<string,THREE.Material>();
+  private simpleScene=false;
+  private skyMaterial:THREE.Material;
+  private lastDistrictUpdate=0;
   private coastalVisible=true;
   private lake:THREE.Mesh;
 
   stats(){return {...this.streamer.stats(),drawCalls:this.renderer.info.render.calls,triangles:this.renderer.info.render.triangles,pixelRatio:this.renderer.getPixelRatio()};}
   get slowDevice(){return this.softwareRenderer||this.frameTime>55;}
+  get lowQuality(){return this.tier==='low';}
   enterWorld(){this.streamer.enter();}
   prepare(time:number){this.streamer.update(this.camera.position.x,this.camera.position.z,time);}
   get previewReady(){const s=this.streamer.stats();return s.loaded>0&&s.waiting===0&&s.loaded===s.target;}
@@ -68,20 +77,56 @@ export class GameWorld {
   private lastDrawTime=0;
   setQuality(value:string){
     this.adaptive=value==='auto';
-    const q=value==='low'?(this.softwareRenderer?.30:.60):value==='high'?1.4:1;
-    this.quality=q;this.applyResolution();
+    if(value!=='auto')this.tier=value==='low'?'low':value==='high'?'high':'balanced';
+    this.applyTier();
     document.getElementById('quality')!.setAttribute('aria-label',`画质：${value==='auto'?'自动':value==='low'?'流畅':value==='high'?'精细':'均衡'}`);
   }
   private applyResolution(){
-    const ratio=Math.min(devicePixelRatio,1.5)*this.quality;
+    // All manual tiers preserve native detail. Performance comes from effects and geometry budgets.
+    const ratio=Math.min(devicePixelRatio,2)*this.renderScale;
     this.renderer.setPixelRatio(ratio);this.composer.setPixelRatio(ratio);
     this.composer.setSize(innerWidth,innerHeight);
+  }
+  private applyTier(){
+    this.renderScale=1;
+    const low=this.tier==='low';
+    if(this.simpleScene!==low){
+      this.simpleScene=low;
+      this.sky.visible=!low;
+      this.scene.traverse(object=>{
+        if(!(object instanceof THREE.Mesh))return;
+        if(low){
+          const originals=Array.isArray(object.material)?object.material:[object.material];
+          object.userData.fullMaterial=object.material;
+          const simplified=originals.map(original=>{
+            if(!this.simplifiedMaterials.has(original.uuid)){
+              const source=original as THREE.MeshStandardMaterial;
+              this.simplifiedMaterials.set(original.uuid,new THREE.MeshLambertMaterial({
+                color:source.color?.clone()??new THREE.Color('#ffffff'),map:source.map??null,
+                vertexColors:source.vertexColors,side:source.side,transparent:source.transparent,
+                opacity:source.opacity,alphaTest:source.alphaTest,depthWrite:source.depthWrite
+              }));
+            }
+            return this.simplifiedMaterials.get(original.uuid)!;
+          });
+          object.material=simplified.length===1?simplified[0]:simplified;
+        }else if(object.userData.fullMaterial)object.material=object.userData.fullMaterial;
+      });
+    }
+    this.renderer.shadowMap.enabled=!low;
+    this.bloom.enabled=!low;
+    this.fxaa.enabled=!low;
+    this.sun.castShadow=!low;
+    this.streamer.setQuality(this.tier);
+    this.applyResolution();
   }
 
   constructor(canvas: HTMLCanvasElement) {
     if(import.meta.env.DEV)(window as unknown as {__world:GameWorld;__THREE:typeof THREE}).__world=this,
       (window as unknown as {__THREE:typeof THREE}).__THREE=THREE;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', alpha: false });
+    const requestedTier=new URLSearchParams(location.search).get('quality');
+    if(requestedTier==='low'||requestedTier==='high'||requestedTier==='balanced')this.tier=requestedTier;
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.tier!=='low', powerPreference: 'high-performance', alpha: false });
     this.renderer.setPixelRatio(Math.min(1, devicePixelRatio));
     this.renderer.setSize(innerWidth, innerHeight);
     this.renderer.info.autoReset=false;
@@ -138,7 +183,7 @@ export class GameWorld {
         gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(1.4,1.42,1.5)*(.45+v),clouds);
         #include <tonemapping_fragment>`);
     };
-    this.scene.add(sky); this.sky = sky;
+    this.scene.add(sky); this.sky = sky;this.skyMaterial=sky.material as THREE.Material;
 
     const wtime = { value: 0 };
     const waterMaterial = new THREE.ShaderMaterial({
@@ -179,7 +224,7 @@ export class GameWorld {
     lake.rotation.x=-Math.PI/2;lake.scale.set(LAKE.rx,LAKE.rz,1);
     lake.position.set(LAKE.x,LAKE.y,LAKE.z);this.scene.add(lake);this.lake=lake;
     this.coastal.name='azure-coast';this.scene.add(this.coastal);
-    buildCity(this.coastal);
+    this.districts=cityDistricts(buildCity(this.coastal));
     this.coastal.add(makeResort(this.waterTime));
     const pmrem=new THREE.PMREMGenerator(this.renderer);
     const environment=new THREE.Scene();
@@ -194,18 +239,19 @@ export class GameWorld {
     const debug=gl.getExtension('WEBGL_debug_renderer_info');
     const glRenderer=debug?String(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL)):'';
     this.softwareRenderer=/swiftshader|llvmpipe|software/i.test(glRenderer);
-    if(this.softwareRenderer)this.quality=.5;
+
     const target=new THREE.WebGLRenderTarget(innerWidth,innerHeight,{
       type:hdr?THREE.HalfFloatType:THREE.UnsignedByteType,
-      samples:this.softwareRenderer?0:Math.max(0,...Array.from(samples).filter(n=>n<=4))
+      samples:this.tier==='low'?0:Math.max(0,...Array.from(samples).filter(n=>n<=4))
     });
     this.composer=new EffectComposer(this.renderer,target);
     this.composer.setPixelRatio(this.renderer.getPixelRatio());
     this.composer.addPass(new RenderPass(this.scene,this.camera));
-    this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .15, .42, .93));
+    this.bloom=new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .15, .42, .93);
+    this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
-    this.composer.addPass(new FXAAPass());
-    if(this.softwareRenderer)this.applyResolution();
+    this.fxaa=new FXAAPass();this.composer.addPass(this.fxaa);
+    this.applyTier();
     window.addEventListener('resize', () => this.resize());
   }
   hasInteractionTarget(x:number,y:number,z:number):boolean {
@@ -278,24 +324,33 @@ export class GameWorld {
       this.qualityClock=0;
       this.performanceElement.textContent=`${Math.round(1000/Math.max(1,this.frameTime))} FPS · ${Math.round(this.renderer.getPixelRatio()*100)}% 渲染`;
     }
-    if(this.adaptive&&this.elapsed-this.lastQualityChange>.4){
-      const previous=this.quality;
-      // React immediately to a slow device; recover resolution conservatively.
-      if(this.frameTime>34)this.quality=Math.max(this.softwareRenderer?.30:.42,this.quality-.12);
-      else if(this.frameTime<19&&this.elapsed-this.lastQualityChange>4)this.quality=Math.min(1.15,this.quality+.04);
-      if(this.quality!==previous){this.applyResolution();this.lastQualityChange=this.elapsed;}
+    this.qualityCooldown+=dt;
+    if(this.adaptive&&this.qualityCooldown>5){
+      this.qualityCooldown=0;
+      const next=this.frameTime>42?(this.tier==='high'?'balanced':'low'):
+        this.frameTime<19?(this.tier==='low'?'balanced':'high'):this.tier;
+      if(next!==this.tier){this.tier=next;this.applyTier();}
     }
     const x=this.camera.position.x,z=this.camera.position.z;
     const region=z< -1900?nearestLandmark(x,z).site.name:'雾曜海岸城';
     if(region!==this.lastRegion){this.lastRegion=region;this.regionElement.textContent=region;}
     const coast=coastalArchitectureVisible(x,z,z< -1900);
     if(coast!==this.coastalVisible){this.coastalVisible=coast;this.coastal.visible=coast;}
+    if(now-this.lastDistrictUpdate>350){
+      this.lastDistrictUpdate=now;
+      const near=this.tier==='low'?390:this.tier==='balanced'?950:1450;
+      for(const district of this.districts){
+        const distance=Math.hypot(x-district.center.x,z-district.center.z);
+        district.detail.visible=distance<near;
+        district.simple.visible=distance>=near&&distance<2300;
+      }
+    }
     if(this.coastalVisible)this.shore.update(this.elapsed);
     this.lake.visible=Math.hypot(x-LAKE.x,z-LAKE.z)<2300;
     // Keep the shadow camera fixed between refreshes to avoid sliding shadows.
     const loaded=this.streamer.stats().loaded;
-    const key=Math.round(x/8)+','+Math.round(z/8)+','+Math.min(loaded,36)+','+Math.floor(this.elapsed*(this.softwareRenderer?.2:1));
-    if(this.sun.userData.shadowKey!==key){
+    const key=this.tier==='low'?'off':Math.round(x/8)+','+Math.round(z/8)+','+Math.min(loaded,36)+','+Math.floor(this.elapsed*(this.softwareRenderer?.2:1));
+    if(this.sun.userData.shadowKey!==key&&this.tier!=='low'){
       this.sun.userData.shadowKey=key;
       this.renderer.shadowMap.needsUpdate=true;
       this.sun.position.set(x+144,136,z+92);
@@ -310,7 +365,8 @@ export class GameWorld {
       animateAvatar(a.mesh,dt,Math.min(12,a.mesh.position.distanceTo(a.target)/Math.max(dt,.01)));
     }
     this.renderer.info.reset();
-    this.composer.render();
+    if(this.tier==='low')this.renderer.setRenderTarget(null),this.renderer.render(this.scene,this.camera);
+    else this.composer.render();
   }
   resize(){
     this.camera.aspect=innerWidth/innerHeight;this.camera.updateProjectionMatrix();

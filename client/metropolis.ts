@@ -62,8 +62,13 @@ function streets(scene:T.Object3D){
 }
 
 function architecture(scene:T.Object3D){
-  const fronts=designs.map(()=>new ShapeBatch()),units=shops.map(()=>new ShapeBatch());
-  const roofs=new ShapeBatch(),stone=new T.Color('#8a857d');
+  const districts=new Map<string,{fronts:ShapeBatch[];units:ShapeBatch[];roofs:ShapeBatch;parts:{matrix:T.Matrix4;color:T.Color}[];simple:T.Matrix4[]}>();
+  const region=(x:number,z:number)=>{
+    const key=Math.floor(x/220)+','+Math.floor(z/220);
+    if(!districts.has(key))districts.set(key,{fronts:designs.map(()=>new ShapeBatch()),units:shops.map(()=>new ShapeBatch()),roofs:new ShapeBatch(),parts:[],simple:[]});
+    return districts.get(key)!;
+  };
+  const stone=new T.Color('#8a857d');
   const sections=new Map<string,{matrix:T.Matrix4,color:T.Color}[]>();
   const base=CITY_BASE+.04;
   const identity=new T.Color('#ffffff');
@@ -71,9 +76,8 @@ function architecture(scene:T.Object3D){
     if(!b.rings.length)continue;
     const style=design(b),[wall,,,height,edge]=designs[style];
     const tint=new T.Color().setHSL(.05+b.seed*.08,.09+b.seed*.16,.77+b.seed*.22);
-    const key=Math.floor(b.x/220)+','+Math.floor(b.z/220);
-    if(!sections.has(key))sections.set(key,[]);
-    const parts=sections.get(key)!;
+    const district=region(b.x,b.z),fronts=district.fronts,units=district.units,roofs=district.roofs,parts=district.parts;
+    district.simple.push(new T.Matrix4().makeScale(Math.max(3,b.w),Math.max(3,b.h),Math.max(3,b.d)).setPosition(b.x,base+b.h/2,b.z));
     function box(x:number,y:number,z:number,w:number,h:number,d:number,color:string,yaw=0){
       const matrix=new T.Matrix4().makeRotationY(yaw).scale(new T.Vector3(w,h,d)).setPosition(x,y,z);
       parts.push({matrix,color:new T.Color(color)});
@@ -155,19 +159,37 @@ function architecture(scene:T.Object3D){
     }
   }
   const neutral=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.76});
-  const add=(batch:ShapeBatch,m:T.Material)=>{
-    const mesh=batch.mesh(m);mesh.castShadow=true;scene.add(mesh);
-  };
-  add(roofs,neutral);
-  fronts.forEach((a,i)=>add(a,drawSection(i)));
-  units.forEach((a,i)=>add(a,drawSection(i,true)));
   const cube=new T.BoxGeometry(),mat=new T.MeshStandardMaterial({roughness:.67});
-  for(const items of sections.values()){
-    if(!items.length)continue;
-    const mesh=new T.InstancedMesh(cube,mat,items.length);
-    items.forEach(({matrix,color},i)=>{mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,color);});
-    mesh.castShadow=mesh.receiveShadow=true;scene.add(mesh);
+  for(const [key,district] of districts){
+    const [x,z]=key.split(',').map(Number),group=new T.Group();
+    group.name='city-district';group.userData.center={x:x*220+110,z:z*220+110};
+    const add=(batch:ShapeBatch,m:T.Material)=>{
+      if(!batch.pos.length)return;
+      const mesh=batch.mesh(m);mesh.castShadow=true;group.add(mesh);
+    };
+    add(district.roofs,neutral);
+    district.fronts.forEach((a,i)=>add(a,drawSection(i)));
+    district.units.forEach((a,i)=>add(a,drawSection(i,true)));
+    if(district.parts.length){
+      const mesh=new T.InstancedMesh(cube,mat,district.parts.length);
+      district.parts.forEach(({matrix,color},i)=>{mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,color);});
+      mesh.castShadow=mesh.receiveShadow=true;group.add(mesh);
+    }
+    if(district.simple.length){
+      const mesh=new T.InstancedMesh(cube,new T.MeshLambertMaterial({color:'#87908c'}),district.simple.length);
+      district.simple.forEach((matrix,i)=>mesh.setMatrixAt(i,matrix));mesh.visible=false;
+      mesh.name='city-simplified';group.add(mesh);
+    }
+    scene.add(group);
   }
+}
+export function cityDistricts(city:T.Object3D):{center:{x:number;z:number};detail:T.Object3D;simple:T.Object3D}[]{
+  return city.children.filter(child=>child.name==='city-district').map(detail=>{
+    const center=detail.userData.center as {x:number;z:number};
+    const simple=detail.getObjectByName('city-simplified')!;
+    simple.visible=false;
+    return {center,detail,simple};
+  });
 }
 export function buildCity(parent:T.Object3D):T.Group{
   const city=new T.Group();city.name='azure-coast-city';

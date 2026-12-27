@@ -38,7 +38,9 @@ export function reconcileSelf(
   moving: boolean, stopAcknowledged: boolean, grounded: boolean
 ): Position3 {
   const horizontalError = Math.hypot(authoritative.x-local.x, authoritative.z-local.z);
-  if (horizontalError > 7) return {...authoritative}; // Real desync/teleport.
+  // Snapshot positions describe acknowledged inputs, not the player's current
+  // predicted frame. Never rewind ordinary network latency while moving.
+  if (horizontalError > 12) return {...authoritative}; // Collision rejection or teleport.
   if (!moving && stopAcknowledged) {
     // The server processed our neutral input. Correct once, with no long tail.
     const snap = horizontalError >= .01;
@@ -50,13 +52,6 @@ export function reconcileSelf(
   }
   // While moving (or while stop is unacknowledged), small differences are
   // expected because snapshots lag client prediction by multiple frames.
-  if (moving && horizontalError > 2) {
-    return {
-      x: local.x + (authoritative.x-local.x)*.08,
-      y: local.y,
-      z: local.z + (authoritative.z-local.z)*.08
-    };
-  }
   return local;
 }
 

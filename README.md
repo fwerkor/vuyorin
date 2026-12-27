@@ -4,13 +4,13 @@ Browser-native open-world exploration with an optional shared multiplayer world.
 
 ## Play
 
-Open `https://vuyorin.fwerkor.com` and choose **自由探索** to play immediately. No account is needed for local exploration. Authenticated players can enter the shared world instead.
+Open `https://vuyorin.fwerkor.com` and sign in with FWERKOR to enter the shared online world. Gameplay requires an authenticated connection; there is no local single-player mode.
 
 - WASD: move; mouse: look; Shift: sprint; Space: jump/handbrake.
 - V: first/third person. F: enter or leave a stationary drivable car.
 - M: world map. Click a landmark to set a bearing. Exploration has no forced quest order.
 - W/S accelerate/brake/reverse in a car; A/D steer. Cars have sprung wheels and terrain contact.
-- The quality button cycles automatic, low, balanced and high render resolution.
+- The quality button cycles automatic effects, low, balanced and high detail. Every manual tier preserves native render resolution. Low disables dynamic shadows, bloom, HDR post-processing and close grass, and reduces city/foliage draw distance. `?quality=low` starts in that tier directly.
 
 ## Local development
 

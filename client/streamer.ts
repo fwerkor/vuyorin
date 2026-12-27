@@ -10,6 +10,7 @@ import {ecologyChunk} from './ecology';
 import {meshGround} from './terrain-height';
 
 const rings=[2,4,7];
+const terrainDetail={value:1};
 const material=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.93,metalness:.015,side:THREE.FrontSide});
 // World-space mineral/soil variation adds close-range structure without bitmap assets.
 material.onBeforeCompile=shader=>{
@@ -19,10 +20,12 @@ material.onBeforeCompile=shader=>{
   `);
   shader.fragmentShader=`
     varying vec3 groundWorld;
+    uniform float terrainDetail;
     float groundHash(vec2 p){vec3 v=fract(p.xyx*vec3(.1031,.1030,.0973));v+=dot(v,v.yzx+33.33);return fract((v.x+v.y)*v.z);}
     float groundNoise(vec2 p){vec2 i=floor(p),u=fract(p);u=u*u*(3.-2.*u);return mix(mix(groundHash(i),groundHash(i+vec2(1,0)),u.x),mix(groundHash(i+vec2(0,1)),groundHash(i+1.),u.x),u.y);}
   `+shader.fragmentShader.replace('#include <color_fragment>',`
     #include <color_fragment>
+    if(terrainDetail>.5){
     float grit=groundNoise(groundWorld.xz*18.);
     float grain=groundHash(floor(groundWorld.xz*62.));
     float soilPatch=groundNoise(groundWorld.xz*.45);
@@ -31,7 +34,9 @@ material.onBeforeCompile=shader=>{
     float slope=1.-abs(normalize(vNormal).y);
     float strata=.94+.06*sin(groundWorld.y*3.1+groundNoise(groundWorld.xz*.21)*2.);
     diffuseColor.rgb*=mix(1.,strata,smoothstep(.1,.7,slope));
+    }
   `);
+  shader.uniforms.terrainDetail=terrainDetail;
 };
 interface Tile { group:THREE.Group; geometry:THREE.BufferGeometry; lod:number }
 export class WorldStreamer {
@@ -47,6 +52,7 @@ export class WorldStreamer {
   private failed=new Map<string,number>();
   private previewMode=false;
   private scenic=false;
+  private quality:'low'|'balanced'|'high'='balanced';
 
   constructor(private scene:THREE.Scene){
     // Worker preparation starts before the first expensive GPU draw.
@@ -65,6 +71,9 @@ export class WorldStreamer {
       this.worker.onerror=(e)=>{console.error('Terrain worker error',e.message);this.worker?.terminate();this.worker=null;this.pending.clear();};
     }
   }
+  setQuality(tier:'low'|'balanced'|'high'){
+    this.quality=tier;terrainDetail.value=tier==='low'?0:1;this.dirty=true;
+  }
   stats(){return {loaded:this.tiles.size,waiting:this.pending.size,target:this.wanted.size};}
   get failedChunks(){return this.failed.size;}
   visibleGroups(){return [...this.tiles.values()].map(t=>t.group);}
@@ -79,9 +88,10 @@ export class WorldStreamer {
     this.centerX=cx;this.centerZ=cz;this.dirty=false;
     this.wanted.clear();
     for(let dz=-rings[2];dz<=rings[2];dz++)for(let dx=-rings[2];dx<=rings[2];dx++){
+      const distanceLimit=this.quality==='low'?5:rings[2];
       const dist=Math.hypot(dx,dz);
-      if(dist>((this.previewMode&&!this.scenic)?3:rings[2])||!withinWorld(cx+dx,cz+dz))continue;
-      const lod=dist<=rings[0]?0:dist<=(this.previewMode&&!this.scenic?2:rings[1])?1:2;
+      if(dist>((this.previewMode&&!this.scenic)?1.6:distanceLimit)||!withinWorld(cx+dx,cz+dz))continue;
+      const lod=dist<=(this.quality==='low'?1:rings[0])?0:dist<=(this.previewMode&&!this.scenic?1:this.quality==='low'?3:rings[1])?1:2;
       const px=cx+dx,pz=cz+dz,key=px+','+pz;
       const nearLake=Math.hypot((px*CHUNK_SIZE-LAKE.x)/1.1,pz*CHUNK_SIZE-LAKE.z)<1050;
       if(nearLake&&lod===2)this.wanted.set(key,{key,cx:px,cz:pz,lod:1});
@@ -112,11 +122,11 @@ export class WorldStreamer {
     group.add(terrain);
     const ground=meshGround(result,{key:result.key,cx:result.cx,cz:result.cz,lod:result.lod});
     if(result.lod!==2){
-      group.add(makeScenery(result.trees,result.rocks,result.lod,ground));
+      group.add(makeScenery(result.trees,result.rocks,this.quality==='low'?Math.min(2,result.lod+1):result.lod,ground));
     }
     if(result.cz< -19){
       group.add(frontierChunk(result.cx,result.cz,result.lod,ground));
-      group.add(ecologyChunk(result.cx,result.cz,result.lod,ground));
+      if(this.quality!=='low'&&result.lod<2)group.add(ecologyChunk(result.cx,result.cz,result.lod,ground));
     }else group.add(makeCityChunk(result.cx,result.cz,result.lod));
     if(existing)this.release(existing);
     this.scene.add(group);

@@ -70,7 +70,7 @@ test('one role per account, replacement, safe spawn and outfit replication over 
     second.socket.send(JSON.stringify({...input,seq:1}));
     await waitFor(second,m=>m.type==='snapshot'&&m.players.some(p=>p.name==='alice'&&p.x>33.35));
     second.socket.send(JSON.stringify({...input,forward:0,strafe:0,seq:2}));
-    second.socket.send(JSON.stringify({type:'vehicle'}));
+    second.socket.send(JSON.stringify({type:'vehicle',requestId:1}));
     await waitFor(third,m=>m.type==='snapshot'&&m.cars.some(c=>c.driver===welcome.id));
     let seq=2;
     // Keep the throttle held as the browser does. Cross the yaw seam repeatedly.
@@ -81,7 +81,7 @@ test('one role per account, replacement, safe spawn and outfit replication over 
     }finally{clearInterval(run);}
     second.socket.send(JSON.stringify({...input,forward:0,strafe:0,jump:true,seq:++seq}));
     await waitFor(second,m=>m.type==='snapshot'&&m.ack===seq&&m.cars.some(c=>c.speed===0&&c.driver===welcome.id));
-    second.socket.send(JSON.stringify({type:'vehicle'}));
+    second.socket.send(JSON.stringify({type:'vehicle',requestId:2}));
     await waitFor(third,m=>m.type==='snapshot'&&m.cars.some(c=>!c.driver));
     const clients=[second,third];
     for(let i=2;i<10;i++)clients.push(await connect('visitor-'+i));

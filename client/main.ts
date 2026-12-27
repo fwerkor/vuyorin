@@ -13,14 +13,15 @@ import { createAvatar, animateAvatar } from './avatar';
 import {SITES} from '../shared/frontier';
 import {recordFieldNote,trailheadDistance} from '../shared/field-notes';
 import * as THREE from 'three';
-import {Garage} from '../shared/drive';
 import { SPAWN, wrapAngle, terrainHeight } from '../shared/world';
 import { PhysicsRuntime, groundHeight, EYE_HEIGHT } from '../shared/physics';
 import { HALO_LEVELS, haloFloorIndex } from '../shared/halo';
 import { DEFAULT_APPEARANCE, HEAD_STYLES, BODY_STYLES, PACK_STYLES, safeAppearance, type Appearance } from '../shared/appearance';
 import type { ClientInput, ServerMessage, PlayerState } from '../shared/protocol';
-import { isMoving, reconcileSelf, shouldSendInput, welcomeSelf } from '../shared/movement-sync';
+import { isMoving, shouldSendInput, welcomeSelf } from '../shared/movement-sync';
 import {shouldRenderFrame} from './render-policy';
+import {catchupSteps,SIMULATION_STEP,shouldHoldPrediction} from '../shared/fixed-step';
+import {PredictionBuffer} from '../shared/prediction';
 import {previewParameters} from './preview';
 
 const canvas=document.getElementById('world') as HTMLCanvasElement;
@@ -29,9 +30,7 @@ const pool=new MotorPool(world.scene);
 const cockpit=new Cockpit(world.scene);
 const motorSound=new EngineSound();
 let driving:number|undefined;
-let solo=false,thirdPerson=false;
-let localGarage:Garage|null=null;
-const localPlayer:PlayerState={id:'local',name:'旅人',x:0,y:0,z:0,yaw:0,appearance:{...DEFAULT_APPEARANCE}};
+let thirdPerson=false;
 let localAvatar:ReturnType<typeof createAvatar>|null=null;
 const self=new THREE.Vector3(),cameraTarget=new THREE.Vector3(),cameraOffset=new THREE.Vector3();
 let discoveryTimer:ReturnType<typeof setTimeout>|undefined;
@@ -50,20 +49,8 @@ function discover(){
     try{localStorage.setItem('vuyorin:discoveries',JSON.stringify([...discovered]));}catch{/* private browsing */}
   }
 }
-function updateLocalCar(dt:number){
-  if(!physics||!localGarage)return;
-  const m=input();
-  if(driving===undefined){
-    if(closestCar(pool.cars,{x,y,z}))return;
-  }else{
-    const car=pool.cars[driving];
-    localGarage.step(localPlayer,m,dt);
-    const garage=localGarage;
-    pool.receive(garage.cars.filter(c=>c.driver||garage.changed.has(c)));
-    x=car.x;y=car.y+1.7;z=car.z;localPlayer.yaw=yaw;
-  }
-  localGarage.changed.clear();
-}
+let pendingVehicle=false;
+let vehicleRequestId=0;
 if(previewParameters.has('showcase') && previewParameters.get('clean')==='1')
   document.body.classList.add('showcase-clean');
 const intro=document.getElementById('intro')!;
@@ -86,15 +73,12 @@ let physicsLoading:Promise<PhysicsRuntime>|null=null;
 let loggedIn=false, started=false, selfId='', socket:WebSocket|null=null, seq=0;
 let accountId='',appearance:Appearance={...DEFAULT_APPEARANCE};
 let yaw=0, pitch=.27, x=SPAWN.x, z=SPAWN.z, y=groundHeight(x,z)+1.7, vy=0, grounded=true, jumpHeld=false, interactHeld=false;
-const guide=new Guide(index=>{
-  if(solo&&index>=9){
-    const site=SITES[index-9];
-    showToast('导航已设定：'+site.name+'。沿金色公路自由前往。');
-  }
-});
+const guide=new Guide();
 const elevator=new HotelLift(world.scene);
 const floorNames=['大堂 G','回廊 02','海景酒廊 18'];
 let lastFrame=performance.now(), lastInput=0, lastSent:ClientInput|null=null, stopSeq=0;
+let simulationAccumulator=0;
+const prediction=new PredictionBuffer();
 const held=new Set<string>();
 const clamp=(v:number,a:number,b:number)=>Math.max(a,Math.min(b,v));
 function showToast(text:string){toast.textContent=text;toast.classList.add('show');setTimeout(()=>toast.classList.remove('show'),3000);}
@@ -142,7 +126,7 @@ function connect(){
   status.textContent='正在连接共享世界';
   connection.addEventListener('open',()=>{
     if(socket!==connection)return;
-    lastSent=null;stopSeq=0;
+    lastSent=null;stopSeq=0;prediction.clear();
     connection.send(JSON.stringify({type:'appearance',appearance}));
     status.textContent='已连接 · 世界在线';status.classList.add('live');
     sendInput(performance.now(),true);
@@ -161,7 +145,16 @@ function connect(){
       world.syncPlayers(msg.players.filter(p=>p.car===undefined),selfId);
       physics?.syncRemoteActors(msg.players.filter(p=>p.id!==selfId&&p.car===undefined));
     }
-    else if(msg.type==='error')showToast(msg.message);
+    else if(msg.type==='vehicleResult'){
+      if(msg.requestId!==vehicleRequestId)return;
+      pendingVehicle=false;
+      if(!msg.accepted){showToast(msg.message??'载具操作未完成');return;}
+      driving=msg.car;
+    }
+    else if(msg.type==='error'){
+      showToast(msg.message);
+      if(pendingVehicle){pendingVehicle=false;}
+    }
     else if(msg.type==='snapshot') {
       physics!.cabin=msg.cabin;
       pool.receive(msg.cars);
@@ -169,16 +162,16 @@ function connect(){
       online.textContent=String(msg.online);
       const self=msg.players.find(p=>p.id===selfId);
       if(self&&self.car!==driving){
-        driving=self.car;lastSent=null;
+        driving=self.car;lastSent=null;simulationAccumulator=0;
         ({x,y,z,yaw}=self);vy=0;pitch=.11;grounded=true;
-        physics!.removeActor('local');releaseAllInputs();
+        if(driving===undefined)physics!.setActorPosition('local',self);else physics!.removeActor('local');
       }
       if(self&&driving===undefined){
-        const m=input();
-        if(!inside(x,z)||!msg.cabin.duration){
-          const next=reconcileSelf({x,y,z},self,isMoving(m),msg.ack>=stopSeq,grounded);
-          ({x,y,z}=next);
-        }
+        prediction.acknowledge(msg.ack);
+        const state={x:self.x,y:self.y,z:self.z,vy:0,grounded:true,jumpHeld:false,interactHeld:false};
+        for(const packet of prediction.pending)physics!.move('local',state,packet,SIMULATION_STEP);
+        ({x,y,z}=state);
+        vy=state.vy;grounded=state.grounded;jumpHeld=state.jumpHeld;
       }
       world.syncPlayers(msg.players.filter(p=>p.car===undefined),selfId);
       physics?.syncRemoteActors(msg.players.filter(p=>p.id!==selfId&&p.car===undefined));
@@ -216,36 +209,33 @@ function sendInput(now:number,urgent=false):void {
   socket.send(JSON.stringify(packet));
   if(!isMoving(packet) && (!lastSent || isMoving(lastSent)))stopSeq=packet.seq;
   lastSent=packet;
+  prediction.push(packet);
   lastInput=now;
 }
-async function start(local=false){
-  if(!local&&!loggedIn)return;
+async function start(){
+  if(!loggedIn)return;
   if(started)return;
   enter.disabled=true;
-  introState.textContent='正在启动共享物理世界...';
+  introState.textContent='正在连接共享物理世界...';
   try {
-    physics=await (physicsLoading??=PhysicsRuntime.create());
-    solo=local;
-    if(solo){
-      localGarage=new Garage(physics);pool.cars=localGarage.cars;
-      Object.assign(localPlayer,{x,y,z,yaw});
-      localAvatar=createAvatar(appearance);localAvatar.visible=false;world.scene.add(localAvatar);
-      physics.setActorPosition('local',{x,y,z});
-      online.textContent='单人';status.textContent='自由探索 · 本地世界';status.classList.add('live');
-    }
+    physics=await Promise.race([
+      physicsLoading??=PhysicsRuntime.create(),
+      new Promise<never>((_,reject)=>setTimeout(()=>reject(new Error('physics_init_timeout')),12000))
+    ]);
+    localAvatar=createAvatar(appearance);localAvatar.visible=false;world.scene.add(localAvatar);
+    physics.setActorPosition('local',{x,y,z});
   } catch(error) {
     physicsLoading=null;
     console.error('Physics init failed',error);
-    introState.textContent='物理引擎启动失败，请重试。';
+    introState.textContent='物理引擎启动失败，请刷新重试。';
     showToast('物理引擎初始化失败，请刷新');enter.disabled=false;return;
   }
   enter.disabled=false;
   started=true;intro.classList.add('hidden');hint.classList.add('visible');
   world.enterWorld();lastRender=0;
-  if(!solo)connect();canvas.requestPointerLock?.();
+  connect();canvas.requestPointerLock?.();
 }
-enter.addEventListener('click',()=>start(false));
-document.getElementById('freeRoam')!.addEventListener('click',()=>start(true));
+enter.addEventListener('click',start);
 const qualityButton=document.getElementById('quality') as HTMLButtonElement;
 const qualities=['auto','low','balanced','high'];
 let qualityIndex=0;
@@ -253,7 +243,7 @@ qualityButton.addEventListener('click',()=>{
   qualityIndex=(qualityIndex+1)%qualities.length;
   world.setQuality(qualities[qualityIndex]);
   qualityButton.textContent=['AUTO · 画质','LOW · 流畅','MID · 均衡','HIGH · 精细'][qualityIndex];
-  showToast(qualityIndex===0?'自动调节渲染分辨率，保持流畅探索':'渲染分辨率已调整');
+  showToast(['自动效果分级','保持原生分辨率 · 简化阴影与植被','均衡细节与绘制距离','完整阴影与植被'][qualityIndex]);
 });
 canvas.addEventListener('click',()=>{if(started&&document.pointerLockElement!==canvas)canvas.requestPointerLock?.();});
 let firstMotion=true;
@@ -277,20 +267,12 @@ document.addEventListener('keydown',e=>{
     thirdPerson=!thirdPerson;if(localAvatar)localAvatar.visible=thirdPerson;
     showToast(thirdPerson?'第三人称 · 人物与动作':'第一人称 · 沉浸探索');
   }
-  if(started && !e.repeat && (solo || socket?.readyState===WebSocket.OPEN)){
+  if(started && !e.repeat && socket?.readyState===WebSocket.OPEN){
     if(e.code==='KeyF'){
       motorSound.unlock();
-      if(solo&&localGarage&&physics){
-        const garage=localGarage,runtime=physics;
-        localPlayer.x=x;localPlayer.y=y;localPlayer.z=z;localPlayer.yaw=yaw;
-        if(garage.toggle(localPlayer)){
-          driving=localPlayer.car;
-          if(driving===undefined){
-            runtime.setActorPosition('local',localPlayer);
-          }else runtime.removeActor('local');
-          x=localPlayer.x;y=localPlayer.y;z=localPlayer.z;
-        }else showToast(driving===undefined?'请靠近空车，确保车门前没有遮挡':'请停稳并留出下车空间');
-      }else socket!.send(JSON.stringify({type:'vehicle'}));
+      if(!pendingVehicle){
+        pendingVehicle=true;socket.send(JSON.stringify({type:'vehicle',requestId:++vehicleRequestId}));
+      }
       return;
     }
     const feet=y-EYE_HEIGHT;
@@ -317,14 +299,14 @@ async function checkAuth(){
     introState.textContent=`欢迎回来，${data.user.name}。世界正在等待你。`;
     loggedIn=true;enter.hidden=false;
   }catch {
-    introState.textContent='无需账号，即刻出发。登录后可进入共享多人世界。';
+    introState.textContent='使用 FWERKOR 账号登录，进入所有玩家共享的在线世界。';
     signin.hidden=false;
   }
 }
 void checkAuth();
 if(import.meta.env.DEV){
   (window as unknown as {__game:object}).__game={
-    state:()=>({started,solo,thirdPerson,driving,x,y,z,heading:heading.textContent,discovered:[...discovered],stats:world.stats(),
+    state:()=>({started,thirdPerson,driving,x,y,z,heading:heading.textContent,discovered:[...discovered],stats:world.stats(),
       cars:pool.cars.map(c=>({id:c.id,x:c.x,y:c.y,z:c.z,speed:c.speed,driver:c.driver}))}),
     pause:()=>{renderPaused=true;},resume:()=>{renderPaused=false;lastRender=0;lastMenuDraw=0;}
   };
@@ -333,15 +315,20 @@ let renderPaused=false;
 let lastRender=0;
 let lastMenuDraw=0;
 function frame(t:number){
-  const dt=Math.min(.05,(t-lastFrame)/1000);lastFrame=t;
-  const demo=!started&&['cockpit','footwell','backseat','grade'].includes(previewParameters.get('showcase')??'');
+  const elapsed=Math.max(0,(t-lastFrame)/1000);
+  const dt=Math.min(.05,elapsed);
+    const demo=!started&&['cockpit','footwell','backseat','grade'].includes(previewParameters.get('showcase')??'');
   const seat=demo?pool.cars.length-2:driving;
   pool.update(dt,world.camera.position.x,world.camera.position.z,seat);
   if(seat===undefined)cockpit.hide();
   motorSound.update(driving===undefined||document.hidden?undefined:pool.cars[driving],input().forward);
   if(started){
     const m=input();
-    if(solo)updateLocalCar(dt);
+    const tickCount=catchupSteps(elapsed,simulationAccumulator);
+    simulationAccumulator=tickCount.accumulator;
+    lastFrame=t;
+    const dt=SIMULATION_STEP;
+    for(let tick=0;tick<tickCount.steps;tick++)sendInput(t,true);
     world.prepare(t);
     const motion={x,y,z,vy,grounded,jumpHeld,interactHeld};
     physics!.updateScenery([{x,z}]);
@@ -357,7 +344,9 @@ function frame(t:number){
       interactionHint.classList.add('visible');
       cross.classList.remove('visible');
     }else{
-      if(driving===undefined)physics!.move('local',motion,m,dt);
+      if(driving===undefined&&!shouldHoldPrediction(pendingVehicle)){
+        for(let tick=0;tick<tickCount.steps;tick++)physics!.move('local',motion,m,dt);
+      }
       ({x,y,z,vy,grounded,jumpHeld,interactHeld}=motion);
       if(thirdPerson&&driving===undefined){
         self.set(x,y-.26,z);
@@ -402,7 +391,6 @@ function frame(t:number){
 
     const localRegion=z< -1900?(SITES.map(s=>({s,d:Math.hypot(x-s.x,z-s.z)})).sort((a,b)=>a.d-b.d)[0].s.name):districts[district(x,z)].name;
     destination.textContent=localRegion+'　·　'+guide.update(x,z,yaw,t)+'　 M 地图';
-    if(!solo)sendInput(t);
     discover();
   } else {
     // Public art-direction cameras never grant gameplay or server authority.

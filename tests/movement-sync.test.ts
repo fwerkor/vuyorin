@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ClientInput } from '../shared/protocol.js';
-import { isMoving, reconcileSelf, remoteBlendFactor, shouldSendInput } from '../shared/movement-sync.js';
+import { isMoving, reconcileSelf, remoteBlendFactor, shouldSendInput, VehicleRequest } from '../shared/movement-sync.js';
 
 const stopped: ClientInput = {
   type:'input',seq:10,forward:0,strafe:0,yaw:0,sprint:false,jump:false
@@ -53,6 +53,29 @@ test('remote avatars finish interpolation exactly instead of asymptotic jitter',
   assert.equal(remoteBlendFactor(.11,.016,true),1);
   assert.ok(remoteBlendFactor(.8,.016,true)>0 && remoteBlendFactor(.8,.016,true)<1);
   assert.equal(remoteBlendFactor(.8,0,false),0);
+});
+
+test('normal network error never pulls a moving player backwards',()=>{
+  const local={x:30,y:5,z:40};
+  for(const server of [{x:28,y:5,z:40},{x:27.99,y:5,z:40},{x:29.5,y:5,z:38}])
+    assert.deepEqual(reconcileSelf(local,server,true,false,true),local);
+});
+
+test('vehicle action uses an explicit request/result handshake instead of guessing from snapshots',async()=>{
+  const {Garage}=await import('../shared/drive.js');
+  const {PhysicsRuntime}=await import('../shared/physics.js');
+  const {DEFAULT_APPEARANCE}=await import('../shared/appearance.js');
+  const ph=await PhysicsRuntime.create();
+  try{
+    const pool=new Garage(ph);
+    const player={id:'driver',name:'Driver',x:35.17,y:5.28,z:-60.01,yaw:0,appearance:DEFAULT_APPEARANCE};
+    ph.setActorPosition(player.id,player);
+    const enter=pool.toggle(player),car=player.car;
+    assert.equal(enter,true);assert.notEqual(car,undefined);
+    for(let i=0;i<40;i++)pool.advance([{player,input:{type:'input',seq:i,forward:0,strafe:0,yaw:0,sprint:false,jump:true}}],.05);
+    const exit=pool.toggle(player);
+    assert.equal(exit,true);assert.equal(player.car,undefined);
+  }finally{ph.free();}
 });
 
 test('interaction E is forwarded immediately without movement and preserves idle handling', () => {
