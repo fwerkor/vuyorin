@@ -3,8 +3,9 @@ import test from 'node:test';
 import {shouldRenderFrame,coastalArchitectureVisible} from '../client/render-policy.js';
 
 test('menu renders a single static preview and play is never starved by menu cadence',()=>{
-  assert.equal(shouldRenderFrame('menu',0,100,true,false),true);
-  assert.equal(shouldRenderFrame('menu',100,1500,true,true),false);
+  assert.equal(shouldRenderFrame('menu',0,100,true,false),false);
+  assert.equal(shouldRenderFrame('menu',0,100,true,true),true);
+  assert.equal(shouldRenderFrame('menu',100,1500,true,false),false);
   assert.equal(shouldRenderFrame('map',0,1000,false),false);
   assert.equal(shouldRenderFrame('hidden',0,1000,false),false);
   assert.equal(shouldRenderFrame('play',0,40,true),false);

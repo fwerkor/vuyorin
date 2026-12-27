@@ -66,6 +66,7 @@ export class WorldStreamer {
     }
   }
   stats(){return {loaded:this.tiles.size,waiting:this.pending.size,target:this.wanted.size};}
+  get failedChunks(){return this.failed.size;}
   visibleGroups(){return [...this.tiles.values()].map(t=>t.group);}
   configure(x:number,z:number){this.needs(x,z);}
   preview(scenic=false){this.previewMode=true;this.scenic=scenic;this.configure(SPAWN.x,SPAWN.z);}

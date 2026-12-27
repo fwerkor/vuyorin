@@ -1,12 +1,10 @@
-/** Frame scheduling stays separate from GPU timings: UI and simulation must never wait for the next draw. */
-export function shouldRenderFrame(mode:'menu'|'play'|'map'|'hidden',lastRender:number,now:number,slowGpu:boolean,previewDrawn=false):boolean{
+export type RenderMode='menu'|'play'|'map'|'hidden';
+/** Menu preparation is CPU/worker work; only its completed preview needs a GPU draw. */
+export function shouldRenderFrame(mode:RenderMode,lastRender:number,now:number,slowGpu:boolean,previewPending=false):boolean{
   if(mode==='map'||mode==='hidden')return false;
-  if(mode==='menu'&&previewDrawn)return false;
-  const interval=mode==='menu'?0:(slowGpu?80:0);
-  return now-lastRender>=interval;
+  if(mode==='menu')return previewPending;
+  return now-lastRender>=(slowGpu?80:0);
 }
 export function coastalArchitectureVisible(x:number,z:number,frontier:boolean):boolean{
-  // The authored coast ends north of the mountain pass. Distant city facades
-  // are not drawn across the entire continent just because they share a scene.
   return !frontier&&z> -2100&&Math.abs(x)<2700;
 }

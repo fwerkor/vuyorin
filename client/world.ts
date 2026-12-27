@@ -63,6 +63,7 @@ export class GameWorld {
   enterWorld(){this.streamer.enter();}
   prepare(time:number){this.streamer.update(this.camera.position.x,this.camera.position.z,time);}
   get previewReady(){const s=this.streamer.stats();return s.loaded>0&&s.waiting===0&&s.loaded===s.target;}
+  get loadFailed(){return this.streamer.failedChunks>0;}
   private softwareRenderer=false;
   private lastDrawTime=0;
   setQuality(value:string){
