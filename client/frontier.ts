@@ -2,6 +2,7 @@ import * as T from 'three';
 import {CHUNK_SIZE,terrainHeight,hash2,smoothstep} from '../shared/world';
 import {LAKE,ROUTES,SITES,nearestRoute,MIRROR_JETTY,jettyDeckHeight} from '../shared/frontier';
 import {paint} from './terrain-data';
+import {AIRSTRIP,airstripDistance} from '../shared/airstrip';
 import {surface} from './surfaces';
 
 const box=new T.BoxGeometry();
@@ -124,6 +125,14 @@ function jettyChunk(group:T.Group,arch:Architecture,cx:number,cz:number,lod:numb
 export function frontierChunk(cx:number,cz:number,lod:number,heightAt:(x:number,z:number)=>number):T.Group{
   const group=new T.Group(),road=roadChunk(cx,cz,lod,heightAt);if(road)group.add(road);
   const arch=new Architecture();
+  if(lod<2&&airstripDistance(cx*CHUNK_SIZE,cz*CHUNK_SIZE)<CHUNK_SIZE*.7){
+    for(let i=0;i<10;i++){
+      const zz=AIRSTRIP.startZ-i*20-10;
+      arch.box('stone',AIRSTRIP.x,AIRSTRIP.height-.03,zz,AIRSTRIP.width,.06,20.05);
+      arch.box('white',AIRSTRIP.x,AIRSTRIP.height+.012,zz,3,.025,.28);
+      for(const side of [-1,1])arch.box('lamp',AIRSTRIP.x+side*10.8,AIRSTRIP.height+.13,zz,.24,.24,.24);
+    }
+  }
   jettyChunk(group,arch,cx,cz,lod);
   const centerX=cx*CHUNK_SIZE,centerZ=cz*CHUNK_SIZE;
   // The scenic highway crosses Mirror Lake on an elevated, supported bridge.

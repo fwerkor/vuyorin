@@ -1,7 +1,7 @@
 import network from '../shared/roads.json';
 import {BUILDINGS} from '../shared/city';
 import {WEST,EAST,NORTH,districts} from '../shared/atlas';
-import {ROUTES,SITES,LAKE,MIRROR_JETTY} from '../shared/frontier';
+import {ROUTES,SITES,LAKE,MIRROR_JETTY,AIRSTRIP} from '../shared/frontier';
 import {wrapAngle} from '../shared/world';
 
 export class Guide {
@@ -9,7 +9,7 @@ export class Guide {
   private base=document.createElement('canvas');
   private selected=0;
   private lastDraw=-1;
-  private readonly destinations=[...districts,...SITES,MIRROR_JETTY];
+  private readonly destinations=[...districts,...SITES,MIRROR_JETTY,AIRSTRIP];
   constructor(private onSelect?:(index:number)=>void){
     this.sheet.id='chart';this.sheet.hidden=true;this.sheet.setAttribute('aria-label','世界地图，点击地标导航，M 关闭');
     this.sheet.width=this.base.width=1280;this.sheet.height=this.base.height=820;

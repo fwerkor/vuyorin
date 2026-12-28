@@ -10,6 +10,7 @@ Open `https://vuyorin.fwerkor.com` and sign in with FWERKOR to enter the shared 
 - V: first/third person. F: enter or leave a stationary drivable car or the Mirror Lake boat.
 - M: world map. Click a landmark to set a bearing. Exploration has no forced quest order.
 - W/S accelerate/brake/reverse in a car; A/D steer. Cars have sprung wheels and terrain contact.
+- At the Whisper Pine grass airstrip, F boards the shared fixed-wing airplane. W/S accelerate on the runway and slow down, A/D steer in the air, and E descends. Brake after touchdown before F disembarks. The airstrip is available on the map.
 - At the Red Canyon work site, F enters the shared excavator. W/S drive the tracks, A/D adjust the bucket, E lowers the boom, and Q scoops or unloads the shared stone batch. Stop before operating. Carry the stone to the marked dump area and press Q again.
 - Beside the Whisper Pine lodge, F mounts the shared motorcycle. W/S accelerate and reverse, A/D steer, Space brakes, and F dismounts when stopped. V switches riding and cockpit cameras.
 - At the Whisper Pine lodge helipad, F boards the shared helicopter. Space increases collective lift, E descends, W/S move forward/back, and A/D turn the rudder. V switches between exterior follow and cockpit views. Land and stop before F disembarks.

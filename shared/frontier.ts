@@ -1,4 +1,6 @@
 import {noise2,smoothstep,coastHeight} from './world.js';
+import {AIRSTRIP,airstripDistance} from './airstrip.js';
+export {AIRSTRIP,airstripDistance} from './airstrip.js';
 import {LAKE,ROUTES,SITES,nearestRoute,type FrontierSite} from './frontier-data.js';
 export {LAKE,ROUTES,SITES,MIRROR_JETTY,jettyDeckHeight,nearestRoute,roadHeight} from './frontier-data.js';
 export {nearestLandmark} from './landmarks.js';
@@ -37,6 +39,8 @@ export function frontierHeight(x:number,z:number):number{
     const cut=(1-smoothstep(45,270,d))*48*east;
     h-=cut;
   }
+  const runway=airstripDistance(x,z);
+  if(runway<90)h+=(AIRSTRIP.height-h)*(1-smoothstep(0,90,runway));
   // A waterfront shelf continues south of the village; no building backs into a sheer hill.
   const village=Math.hypot(x+2080,z+2110);
   if(village<250)h+=(66-h)*(1-smoothstep(125,250,village));

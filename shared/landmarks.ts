@@ -1,6 +1,7 @@
 import {SITES,jettyDeckHeight} from './frontier-data.js';
 import {shelterAt,shelterFloor,lodge} from './shelter.js';
 import {terrainHeight} from './world.js';
+import {AIRSTRIP,airstripDistance} from './airstrip.js';
 export interface WorldCollider {x:number;y:number;z:number;w:number;h:number;d:number;kind?:'cylinder'}
 export function landmarkColliders():WorldCollider[]{
   const out:WorldCollider[]=[];
@@ -43,6 +44,7 @@ export function authoredGround(x:number,z:number):number|undefined{
     }else if(Math.abs(x-s.x+2)<61&&Math.abs(z-s.z-52)<3.6)
       height=Math.max(height??-Infinity,base+.34);
   }
+  if(airstripDistance(x,z)<0)height=Math.max(height??-Infinity,AIRSTRIP.height);
   if(shelterAt(x,z))height=Math.max(height??-Infinity,shelterFloor(terrainHeight(lodge.x,lodge.z)));
   // Mirror Lake northern jetty, matching the generated timber deck.
   const jetty=jettyDeckHeight(x,z);

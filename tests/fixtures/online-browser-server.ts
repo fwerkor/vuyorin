@@ -5,7 +5,7 @@ import path from 'node:path';
 process.env.BROWSER_ORIGIN??='http://localhost:5183';
 import {fileURLToPath} from 'node:url';
 import {attachMultiplayer} from '../../server/world.js';
-import {PhysicsRuntime} from '../../shared/physics.js';
+import {PhysicsRuntime,groundHeight,EYE_HEIGHT} from '../../shared/physics.js';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../../dist');
 const server=createServer(async(req,res)=>{
@@ -28,7 +28,7 @@ const server=createServer(async(req,res)=>{
 const physics=await PhysicsRuntime.create();
 const placePlayer=physics.setActorPosition.bind(physics);
 physics.setActorPosition=(id,state)=>{
-  if(id!=='local'&&state.x===28&&state.z===-67){state.x=2121;state.y=129.4;state.z=-2974;}
+  if(id!=='local'&&state.x===28&&state.z===-67){state.x=-342;state.y=groundHeight(-342,-2394)+EYE_HEIGHT;state.z=-2394;}
   placePlayer(id,state);
 };
 attachMultiplayer(server,physics,req=>{
