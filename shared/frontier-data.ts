@@ -1,4 +1,5 @@
 /** Authored macro geography. All geometry, collision and navigation read this text data. */
+import {terrainHeight} from './world.js';
 export type RoutePoint=readonly [x:number,z:number,y:number];
 export interface FrontierRoute { id:string; name:string; width:number; points:readonly RoutePoint[] }
 export interface FrontierSite {
@@ -6,7 +7,21 @@ export interface FrontierSite {
   kind:'lodge'|'village'|'lookout'|'canyon'|'summit'|'wetland';
 }
 export const LAKE={x:-1840,z:-2560,rx:610,rz:465,y:58};
-export const MIRROR_JETTY={name:'镜湖北岸码头',x:-2045,z:-2374,landZ:-2320,tipZ:-2384,width:5.6,y:58.5};
+export const MIRROR_JETTY={name:'镜湖北岸码头',x:-2045,z:-2374,landZ:-2320,tipZ:-2384,width:5.6,y:58.5,rampLength:24};
+export function jettyDeckHeight(x:number,z:number):number|undefined{
+  const atTip=Math.abs(x-MIRROR_JETTY.x)<6.5&&Math.abs(z-MIRROR_JETTY.tipZ)<2.1;
+  if(atTip)return MIRROR_JETTY.y;
+  if(Math.abs(x-MIRROR_JETTY.x)>MIRROR_JETTY.width/2+.05)return;
+  if(z>MIRROR_JETTY.landZ+MIRROR_JETTY.rampLength)return;
+  if(z>=MIRROR_JETTY.landZ-2){
+    const shoreZ=MIRROR_JETTY.landZ+MIRROR_JETTY.rampLength;
+    const shore=terrainHeight(x,shoreZ)+.12;
+    const t=Math.max(0,Math.min(1,(shoreZ-z)/(MIRROR_JETTY.rampLength+2)));
+    return shore+(MIRROR_JETTY.y-shore)*t;
+  }
+  if(z>=MIRROR_JETTY.tipZ-2)return MIRROR_JETTY.y;
+  if(Math.abs(z-MIRROR_JETTY.tipZ)<2.1&&Math.abs(x-MIRROR_JETTY.x)<6.5)return MIRROR_JETTY.y;
+}
 export const SITES:readonly FrontierSite[]=[
   {id:'whisper',name:'听松林间驿站',subtitle:'针叶林 · 山野补给',x:-510,z:-2440,y:113,radius:100,kind:'lodge'},
   {id:'mirror',name:'镜湖聚落',subtitle:'高山湖 · 湖畔栈道',x:-2080,z:-2130,y:66,radius:150,kind:'village'},

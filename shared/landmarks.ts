@@ -1,4 +1,4 @@
-import {SITES,MIRROR_JETTY} from './frontier-data.js';
+import {SITES,jettyDeckHeight} from './frontier-data.js';
 import {terrainHeight} from './world.js';
 export interface WorldCollider {x:number;y:number;z:number;w:number;h:number;d:number;kind?:'cylinder'}
 export function landmarkColliders():WorldCollider[]{
@@ -34,8 +34,8 @@ export function authoredGround(x:number,z:number):number|undefined{
       height=Math.max(height??-Infinity,base+.34);
   }
   // Mirror Lake northern jetty, matching the generated timber deck.
-  if(Math.abs(x-MIRROR_JETTY.x)<MIRROR_JETTY.width/2+.05&&z<=MIRROR_JETTY.landZ&&z>=MIRROR_JETTY.tipZ-2)height=Math.max(height??-Infinity,58.5);
-  if(Math.abs(x-MIRROR_JETTY.x)<6.5&&Math.abs(z-MIRROR_JETTY.tipZ)<2.1)height=Math.max(height??-Infinity,58.5);
+  const jetty=jettyDeckHeight(x,z);
+  if(jetty!==undefined)height=Math.max(height??-Infinity,jetty);
   return height;
 }
 export function nearestLandmark(x:number,z:number){

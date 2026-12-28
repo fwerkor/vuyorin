@@ -2,6 +2,7 @@ import 'dotenv/config';
 import {createServer} from 'node:http';
 import {readFile,stat} from 'node:fs/promises';
 import path from 'node:path';
+process.env.BROWSER_ORIGIN??='http://localhost:5183';
 import {fileURLToPath} from 'node:url';
 import {attachMultiplayer} from '../../server/world.js';
 import {PhysicsRuntime} from '../../shared/physics.js';

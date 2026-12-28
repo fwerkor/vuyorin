@@ -25,6 +25,7 @@ import {PredictionBuffer} from '../shared/prediction';
 import {previewParameters} from './preview';
 import {BOAT_ID,createBoat,canBoatFloat} from '../shared/watercraft';
 import {ExplorerBoat} from './boat';
+import {nearbyBoat} from '../shared/interactions';
 
 const canvas=document.getElementById('world') as HTMLCanvasElement;
 const world=new GameWorld(canvas);
@@ -275,16 +276,16 @@ document.addEventListener('keydown',e=>{
     showToast('探索日志已记录 · '+note.region+'· '+Math.round(x)+' E / '+Math.round(z)+' N');
     return;
   }
-  if(started&&!e.repeat&&e.code==='KeyV'&&driving===undefined){
-    thirdPerson=!thirdPerson;if(localAvatar)localAvatar.visible=thirdPerson;
-    showToast(thirdPerson?'第三人称 · 人物与动作':'第一人称 · 沉浸探索');
+  if(started&&!e.repeat&&e.code==='KeyV'&&(driving===undefined||driving===BOAT_ID)){
+    thirdPerson=!thirdPerson;if(localAvatar)localAvatar.visible=thirdPerson&&driving===undefined;
+    showToast(driving===BOAT_ID?(thirdPerson?'船外跟随 · 全艇与浪迹':'驾驶舱 · 舵轮与船头'):(thirdPerson?'第三人称 · 人物与动作':'第一人称 · 沉浸探索'));
   }
   if(started && !e.repeat && socket?.readyState===WebSocket.OPEN){
     if(e.code==='KeyF'){
       motorSound.unlock();
       if(!pendingVehicle){
         pendingVehicle=true;
-        const boat=driving===BOAT_ID||Boolean(boatState&&Math.hypot(x-boatState.x,z-boatState.z)<7.5&&Math.abs(y-boatState.y-1.7)<2.5);
+        const boat=driving===BOAT_ID||Boolean(boatState&&nearbyBoat({x,y,z},boatState));
         socket.send(JSON.stringify({type:'vehicle',requestId:++vehicleRequestId,boat}));
       }
       return;
@@ -350,10 +351,12 @@ function frame(t:number){
     advanceCabin(physics!.cabin,dt);
     hint.classList.toggle('visible',driving===undefined);
     if(drivingBoat){
-      const orientation=new THREE.Quaternion().setFromEuler(new THREE.Euler(boatPitch,boatState.yaw+boatYaw,0,'YXZ'));
-      const eye=new THREE.Vector3(-.32,2.28,-.97).applyQuaternion(new THREE.Quaternion(...boatState.q)).add(new THREE.Vector3(boatState.x,boatState.y,boatState.z));
-      world.setView(eye.x,eye.y,eye.z,boatState.yaw+boatYaw,boatPitch);
-      world.camera.quaternion.copy(orientation);
+      const orientation=new THREE.Quaternion(...boatState.q).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(boatPitch-.10,boatYaw,0,'YXZ')));
+      const localEye=thirdPerson?new THREE.Vector3(-.32,2.38,-.48):new THREE.Vector3(.75,3.4,4.8);
+      const eye=localEye.applyQuaternion(new THREE.Quaternion(...boatState.q)).add(new THREE.Vector3(boatState.x,boatState.y,boatState.z));
+      world.setView(eye.x,eye.y,eye.z,boatState.yaw+boatYaw,thirdPerson?-.16:boatPitch);
+      if(thirdPerson){cameraTarget.set(boatState.x,boatState.y+.5,boatState.z);world.camera.lookAt(cameraTarget);}
+      else world.camera.quaternion.copy(orientation);
       x=boatState.x;y=boatState.y+1.7;z=boatState.z;
       interactionHint.textContent='探湖号　'+Math.round(Math.abs(boatState.speed)*3.6)+' km/h　W/S 推进/减速　A/D 舵　空格系泊　F 靠岸下船';
       interactionHint.classList.add('visible');cross.classList.remove('visible');
@@ -394,7 +397,7 @@ function frame(t:number){
       const c=physics!.cabin;
       const inLift=inside(x,z),landing=atLanding(x,z,foot);
       cross.classList.toggle('visible',world.hasInteractionTarget(x,y,z)||inLift||landing);
-      if(boatState&&Math.hypot(x-boatState.x,z-boatState.z)<7.5&&Math.abs(y-boatState.y-1.7)<2.5){
+      if(boatState&&nearbyBoat({x,y,z},boatState)){
         interactionHint.textContent=boatState.driver?'探湖号当前由其他玩家驾驶':'F　登上探湖号小艇';interactionHint.classList.add('visible');
       }else if(closestCar(pool.cars,{x,y,z})){
         interactionHint.textContent='F　上车驾驶';interactionHint.classList.add('visible');
@@ -425,7 +428,7 @@ function frame(t:number){
       west:[-377.5,5.43,-558.5,.34,.28],station:[262,5.35,-724,1.48,.2],north:[-305,5.4,-1099,-.68,.19],
       port:[-90,25,-29,-.84,.16],junction:[-217,7,-383,.34,.13],coast:[563,16,89,-.66,.16],
       beach:[-459,7,44,2.28,.04],park:[421,6,-274,.12,.05],skyline:[130,178,-309,.99,-.255],ridge:[70,75,-1700,3.1,-.17],
-      bay:[-180,60,107,-.82,-.18],lift:[38,5.26,-141,0,0]
+      bay:[-180,60,107,-.82,-.18],lift:[38,5.26,-141,0,0],boat:[-2035,65.5,-2362,.94,-.16]
     };
     const siteViews:Record<string,[number,number,number,number,number]>={
       whisper:[-465,132,-2367,.31,-.14],mirror:[-2080,77,-1960,0,-.10],wetland:[-3070,58,-1745,0,-.20],

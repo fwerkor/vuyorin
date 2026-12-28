@@ -4,6 +4,7 @@ import type {ClientInput,PlayerState} from './protocol.js';
 import {LAKE} from './frontier-data.js';
 import {terrainHeight,wrapAngle} from './world.js';
 import {groundHeight,type PhysicsRuntime} from './physics.js';
+import {nearbyBoat} from './interactions.js';
 
 export const BOAT_ID=10000;
 export const BOAT_SPAWN={x:-2052,z:-2380,yaw:0};
@@ -48,7 +49,7 @@ export class BoatWorld{
     }
     if(player.car!==undefined)return {accepted:false,message:'请先离开当前载具'};
     if(this.boat.driver)return {accepted:false,message:'探湖号正在由其他玩家驾驶'};
-    if(Math.hypot(player.x-this.boat.x,player.z-this.boat.z)>7.5||Math.abs(player.y-this.boat.y-1.7)>2.5)
+    if(!nearbyBoat(player,this.boat))
       return {accepted:false,message:'请从湖畔码头靠近小艇'};
     this.physics.removeActor(player.id);this.boat.driver=player.id;player.car=BOAT_ID;
     Object.assign(player,{x:this.boat.x,y:this.boat.y+1.7,z:this.boat.z,yaw:this.yaw});return {accepted:true};

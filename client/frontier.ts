@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {CHUNK_SIZE,terrainHeight,hash2,smoothstep} from '../shared/world';
-import {LAKE,ROUTES,SITES,nearestRoute,MIRROR_JETTY} from '../shared/frontier';
+import {LAKE,ROUTES,SITES,nearestRoute,MIRROR_JETTY,jettyDeckHeight} from '../shared/frontier';
 import {paint} from './terrain-data';
 import {surface} from './surfaces';
 
@@ -100,9 +100,30 @@ function sandstoneGeometry(){
   const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
   g.setAttribute('color',new T.Float32BufferAttribute(colors,3));g.setIndex(idx);g.computeVertexNormals();return g;
 }
+function jettyChunk(group:T.Group,arch:Architecture,cx:number,cz:number,lod:number){
+  if(lod===2||Math.abs(cx*CHUNK_SIZE-MIRROR_JETTY.x)>CHUNK_SIZE*.65||Math.abs(cz*CHUNK_SIZE-MIRROR_JETTY.z)>CHUNK_SIZE*1.5)return;
+  for(let i=0;i<13;i++){
+    const z0=MIRROR_JETTY.landZ+MIRROR_JETTY.rampLength-i*2,z1=z0-2;
+    const y0=jettyDeckHeight(MIRROR_JETTY.x,z0)!,y1=jettyDeckHeight(MIRROR_JETTY.x,z1)!;
+    const slope=Math.atan2(y0-y1,z0-z1),z=(z0+z1)*.5;
+    const deck=new T.Mesh(box,materials.timber);
+    deck.scale.set(MIRROR_JETTY.width,.28,Math.hypot(z0-z1,y0-y1)+.03);
+    deck.rotation.x=slope;deck.position.set(MIRROR_JETTY.x,(y0+y1)*.5-.14,z);
+    deck.castShadow=deck.receiveShadow=true;deck.userData.ownedGeometry=false;group.add(deck);
+    if(i%3===0)for(const side of [-1,1])arch.box('timber',MIRROR_JETTY.x+side*2.3,jettyDeckHeight(MIRROR_JETTY.x,z)!-2,z,.25,4,.25);
+  }
+  for(let i=0;i<29;i++){
+    const z=MIRROR_JETTY.landZ-i*2.2;
+    arch.box('timber',MIRROR_JETTY.x,MIRROR_JETTY.y-.14,z,MIRROR_JETTY.width,.28,2.25);
+    if(i%4===0)for(const side of [-1,1])arch.box('timber',MIRROR_JETTY.x+side*2.35,56.5,z,.27,4.2,.27);
+    if(i%5===0)arch.box('dark',MIRROR_JETTY.x-2.6,MIRROR_JETTY.y+.13,z,.30,.18,.42);
+  }
+  arch.box('timber',MIRROR_JETTY.x,MIRROR_JETTY.y-.14,MIRROR_JETTY.tipZ,13,.28,4);
+}
 export function frontierChunk(cx:number,cz:number,lod:number,heightAt:(x:number,z:number)=>number):T.Group{
   const group=new T.Group(),road=roadChunk(cx,cz,lod,heightAt);if(road)group.add(road);
   const arch=new Architecture();
+  jettyChunk(group,arch,cx,cz,lod);
   const centerX=cx*CHUNK_SIZE,centerZ=cz*CHUNK_SIZE;
   // The scenic highway crosses Mirror Lake on an elevated, supported bridge.
   const lakeRoad=nearestRoute(centerX,centerZ),lakeDistance=Math.sqrt(((centerX-LAKE.x)/LAKE.rx)**2+((centerZ-LAKE.z)/LAKE.rz)**2);
@@ -236,14 +257,6 @@ export function frontierChunk(cx:number,cz:number,lod:number,heightAt:(x:number,
           arch.box('lamp',37,yy+2.64,zz,.35,.28,.35);
         }
       }
-      // Northern jetty reaches the actual navigable shore of Mirror Lake.
-      for(let i=0;i<29;i++){
-        const zz=MIRROR_JETTY.landZ-i*2.2;
-        arch.box('timber',MIRROR_JETTY.x,MIRROR_JETTY.y-.14,zz,MIRROR_JETTY.width,.28,2.25);
-        if(i%4===0)for(const side of [-1,1])arch.box('timber',35+side*2.35,56.5,zz,.27,4.2,.27);
-        if(i%5===0)arch.box('dark',32.4,58.63,zz,.30,.18,.42);
-      }
-      arch.box('timber',MIRROR_JETTY.x,MIRROR_JETTY.y-.14,MIRROR_JETTY.tipZ,13,.28,4);
       for(const dx of [-38,35]){
         arch.box('timber',x+dx,y+.12,z+67,5.6,.24,31);
         for(const dz of [58,68,79])for(const side of [-1,1])

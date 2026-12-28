@@ -10,7 +10,7 @@ Open `https://vuyorin.fwerkor.com` and sign in with FWERKOR to enter the shared 
 - V: first/third person. F: enter or leave a stationary drivable car or the Mirror Lake boat.
 - M: world map. Click a landmark to set a bearing. Exploration has no forced quest order.
 - W/S accelerate/brake/reverse in a car; A/D steer. Cars have sprung wheels and terrain contact.
-- Choose **镜湖北岸码头** on the map and follow the northern jetty to the moored boat. F boards the boat; W/S control the motor, A/D steer the rudder, Space applies mooring braking, and F disembarks at the jetty or a shallow shore. Deep-water disembarking is rejected. One driver owns the shared boat; disconnect releases it.
+- Choose **镜湖北岸码头** on the map and follow the northern jetty to the moored boat. F boards the boat; W/S control the motor, A/D steer the rudder, Space applies mooring braking, and F disembarks at the jetty or a shallow shore. V switches between the close driving view and cockpit view. Deep-water disembarking is rejected. One driver owns the shared boat; disconnect releases it.
 - The quality button cycles automatic effects, low, balanced and high detail. Every manual tier preserves native render resolution. Low disables dynamic shadows, bloom, HDR post-processing and close grass, and reduces city/foliage draw distance. `?quality=low` starts in that tier directly.
 
 ## Local development

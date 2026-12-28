@@ -18,6 +18,7 @@ import { remoteBlendFactor } from '../shared/movement-sync';
 import { WorldStreamer } from './streamer';
 import {coastalArchitectureVisible} from './render-policy';
 import {previewParameters,scenicPreviewPositions} from './preview';
+import {preserveQualityMaterial} from '../shared/render-quality';
 
 function labelSprite(name: string): THREE.Sprite {
   const canvas = document.createElement('canvas');
@@ -98,6 +99,7 @@ export class GameWorld {
           const originals=Array.isArray(object.material)?object.material:[object.material];
           object.userData.fullMaterial=object.material;
           const simplified=originals.map(original=>{
+            if(preserveQualityMaterial(original))return original;
             if(!this.simplifiedMaterials.has(original.uuid)){
               const source=original as THREE.MeshStandardMaterial;
               this.simplifiedMaterials.set(original.uuid,new THREE.MeshLambertMaterial({
