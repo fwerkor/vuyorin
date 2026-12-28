@@ -33,6 +33,7 @@ import {HelicopterModel} from './helicopter';
 const canvas=document.getElementById('world') as HTMLCanvasElement;
 const world=new GameWorld(canvas);
 const pool=new MotorPool(world.scene);
+world.qualityChange=low=>pool.setQuality(low);pool.setQuality(world.lowQuality);
 const cockpit=new Cockpit(world.scene);
 const boatModel=new ExplorerBoat(world.scene);
 const helicopterModel=new HelicopterModel(world.scene);
@@ -259,7 +260,7 @@ const qualities=['auto','low','balanced','high'];
 let qualityIndex=0;
 qualityButton.addEventListener('click',()=>{
   qualityIndex=(qualityIndex+1)%qualities.length;
-  world.setQuality(qualities[qualityIndex]);
+  world.setQuality(qualities[qualityIndex]);pool.setQuality(world.lowQuality);
   qualityButton.textContent=['AUTO · 画质','LOW · 流畅','MID · 均衡','HIGH · 精细'][qualityIndex];
   showToast(['自动效果分级','保持原生分辨率 · 简化阴影与植被','均衡细节与绘制距离','完整阴影与植被'][qualityIndex]);
 });

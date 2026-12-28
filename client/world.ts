@@ -63,6 +63,7 @@ export class GameWorld {
   private simplifiedMaterials=new Map<string,THREE.Material>();
   private simpleScene=false;
   private lastDistrictUpdate=0;
+  qualityChange?: (low:boolean)=>void;
   private coastalVisible=true;
   private lake:THREE.Mesh;
 
@@ -119,6 +120,7 @@ export class GameWorld {
     this.fxaa.enabled=!low;
     this.sun.castShadow=!low;
     this.streamer.setQuality(this.tier);
+    this.qualityChange?.(low);
     this.applyResolution();
   }
 

@@ -25,6 +25,13 @@ export class MotorPool{
   private targets=new Map<number,Car>();
   private elapsed=0;
   private slots=new Map<number,number>();
+  private low=false;
+  setQuality(low:boolean){
+    if(this.low===low)return;this.low=low;
+    for(let i=0;i<this.layers.length;i++)this.layers[i].visible=!low||i===0||i===1||i===4;
+    for(const mesh of this.wheels)mesh.visible=!low;
+    this.anchor={x:Infinity,z:Infinity};
+  }
   private anchor={x:Infinity,z:Infinity};
   private layers:T.InstancedMesh[]=[];
   private wheels:T.InstancedMesh[]=[];
@@ -33,7 +40,7 @@ export class MotorPool{
     const n=this.cars.length;
     const add=(g:T.BufferGeometry,color:string,metal=.25,wheel=false)=>{
       const mesh=new T.InstancedMesh(g,new T.MeshStandardMaterial({color,metalness:metal,roughness:metal>.45?.23:.56,side:T.DoubleSide}),wheel?4*n:n);
-      mesh.receiveShadow=true;mesh.castShadow=true;mesh.frustumCulled=false;scene.add(mesh);
+      mesh.receiveShadow=true;mesh.castShadow=true;mesh.frustumCulled=true;scene.add(mesh);
       (wheel?this.wheels:this.layers).push(mesh);return mesh;
     };
     const box=(x:number,y:number,z:number,w:number,h:number,d:number)=>{
@@ -114,7 +121,8 @@ export class MotorPool{
         this.draw(c,0);
       }
       body.instanceColor!.needsUpdate=true;
-      for(const mesh of this.layers)mesh.count=this.slots.size;
+      for(const mesh of this.layers){mesh.count=this.slots.size;mesh.computeBoundingSphere();}
+      for(const mesh of this.wheels)mesh.computeBoundingSphere();
       for(const mesh of this.wheels)mesh.count=this.slots.size*4;
     }
     // Travel smoothly between authoritative 10 Hz samples. Limit any
