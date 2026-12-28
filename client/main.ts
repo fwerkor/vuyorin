@@ -29,6 +29,8 @@ import {nearbyBoat} from '../shared/interactions';
 import {canRest,lodge} from '../shared/shelter';
 import {HELICOPTER_ID,createHelicopter,nearbyAircraft} from '../shared/aircraft';
 import {HelicopterModel} from './helicopter';
+import {MOTORCYCLE_ID,createMotorcycle,nearbyMotorcycle} from '../shared/motorcycle';
+import {MotorcycleModel} from './motorcycle';
 
 const canvas=document.getElementById('world') as HTMLCanvasElement;
 const world=new GameWorld(canvas);
@@ -37,6 +39,9 @@ world.qualityChange=low=>pool.setQuality(low);pool.setQuality(world.lowQuality);
 const cockpit=new Cockpit(world.scene);
 const boatModel=new ExplorerBoat(world.scene);
 const helicopterModel=new HelicopterModel(world.scene);
+const motorcycleModel=new MotorcycleModel(world.scene);
+let motorcycleState=createMotorcycle();
+let bikeYaw=0,bikePitch=0;
 let helicopterState=createHelicopter();
 let flightYaw=0,flightPitch=0;
 if(import.meta.env.DEV)(window as unknown as {__boat:ExplorerBoat}).__boat=boatModel;
@@ -150,7 +155,7 @@ function connect(){
     if(socket!==connection)return;
     let msg:ServerMessage;try{msg=JSON.parse(evt.data);}catch{return;}
     if(msg.type==='welcome'){
-      boatState=msg.boat;helicopterState=msg.helicopter;
+      boatState=msg.boat;helicopterState=msg.helicopter;motorcycleState=msg.motorcycle;
       const self=welcomeSelf(msg);
       if(!self){connection.close();return;}
       selfId=msg.id;
@@ -173,7 +178,7 @@ function connect(){
     else if(msg.type==='snapshot') {
       physics!.cabin=msg.cabin;
       pool.receive(msg.cars);
-      boatState=msg.boat;helicopterState=msg.helicopter;
+      boatState=msg.boat;helicopterState=msg.helicopter;motorcycleState=msg.motorcycle;
       if(driving===BOAT_ID&&boatState.driver===selfId){
         x=boatState.x;y=boatState.y+1.7;z=boatState.z;
       }
@@ -271,6 +276,7 @@ document.addEventListener('mousemove',(e)=>{if(document.pointerLockElement!==can
   if(guide.visible)return;
   if(firstMotion){firstMotion=false;if(Math.hypot(e.movementX,e.movementY)>75)return;}
   if(driving===BOAT_ID){boatYaw=wrapAngle(boatYaw-e.movementX*.0024);boatPitch=clamp(boatPitch-e.movementY*.0023,-.8,.6);return;}
+  if(driving===MOTORCYCLE_ID){bikeYaw=wrapAngle(bikeYaw-e.movementX*.0024);bikePitch=clamp(bikePitch-e.movementY*.0023,-.65,.6);return;}
   if(driving===HELICOPTER_ID){flightYaw=wrapAngle(flightYaw-e.movementX*.0024);flightPitch=clamp(flightPitch-e.movementY*.0023,-.8,.8);return;}
   if(driving!==undefined){cockpit.look(e.movementX,e.movementY);return;}
   yaw=wrapAngle(yaw-e.movementX*.0024); pitch=clamp(pitch-e.movementY*.0023,-1.45,1.45);
@@ -284,7 +290,7 @@ document.addEventListener('keydown',e=>{
     showToast((canRest(x,z)?'已在木床旁休憩，探索日志已记录':'探索日志已记录')+' · '+note.region+'· '+Math.round(x)+' E / '+Math.round(z)+' N');
     return;
   }
-  if(started&&!e.repeat&&e.code==='KeyV'&&(driving===undefined||driving===BOAT_ID||driving===HELICOPTER_ID)){
+  if(started&&!e.repeat&&e.code==='KeyV'&&(driving===undefined||driving===BOAT_ID||driving===HELICOPTER_ID||driving===MOTORCYCLE_ID)){
     thirdPerson=!thirdPerson;if(localAvatar)localAvatar.visible=thirdPerson&&driving===undefined;
     showToast(driving===BOAT_ID?(thirdPerson?'船外跟随 · 全艇与浪迹':'驾驶舱 · 舵轮与船头'):(thirdPerson?'第三人称 · 人物与动作':'第一人称 · 沉浸探索'));
   }
@@ -294,7 +300,7 @@ document.addEventListener('keydown',e=>{
       if(!pendingVehicle){
         pendingVehicle=true;
         const boat=driving===BOAT_ID||Boolean(boatState&&nearbyBoat({x,y,z},boatState));
-        const kind=driving===HELICOPTER_ID||nearbyAircraft({x,y,z} as PlayerState,helicopterState)?'helicopter':boat?'boat':'car';
+        const kind=driving===MOTORCYCLE_ID||nearbyMotorcycle({x,y,z} as PlayerState,motorcycleState)?'motorcycle':driving===HELICOPTER_ID||nearbyAircraft({x,y,z} as PlayerState,helicopterState)?'helicopter':boat?'boat':'car';
         socket.send(JSON.stringify({type:'vehicle',requestId:++vehicleRequestId,kind,boat}));
       }
       return;
@@ -330,7 +336,7 @@ async function checkAuth(){
 void checkAuth();
 if(import.meta.env.DEV){
   (window as unknown as {__game:object}).__game={
-    state:()=>({started,thirdPerson,driving,x,y,z,heading:heading.textContent,discovered:[...discovered],stats:world.stats(),boat:boatState,helicopter:helicopterState,
+    state:()=>({started,thirdPerson,driving,x,y,z,heading:heading.textContent,discovered:[...discovered],stats:world.stats(),boat:boatState,helicopter:helicopterState,motorcycle:motorcycleState,
       cars:pool.cars.map(c=>({id:c.id,x:c.x,y:c.y,z:c.z,speed:c.speed,driver:c.driver}))}),
     pause:()=>{renderPaused=true;},resume:()=>{renderPaused=false;lastRender=0;lastMenuDraw=0;}
   };
@@ -342,11 +348,11 @@ function frame(t:number){
   const elapsed=Math.max(0,(t-lastFrame)/1000);
   const dt=Math.min(.05,elapsed);
     const demo=!started&&['cockpit','footwell','backseat','grade'].includes(previewParameters.get('showcase')??'');
-  const seat=demo?pool.cars.length-2:driving===BOAT_ID||driving===HELICOPTER_ID?undefined:driving;
+  const seat=demo?pool.cars.length-2:driving===BOAT_ID||driving===HELICOPTER_ID||driving===MOTORCYCLE_ID?undefined:driving;
   const drivingBoat=driving===BOAT_ID;
   pool.update(dt,world.camera.position.x,world.camera.position.z,seat);
   if(seat===undefined||drivingBoat)cockpit.hide();
-  motorSound.update(driving===undefined||driving===BOAT_ID||driving===HELICOPTER_ID||document.hidden?undefined:pool.cars[driving],input().forward);
+  motorSound.update(driving===undefined||driving===BOAT_ID||driving===HELICOPTER_ID||driving===MOTORCYCLE_ID||document.hidden?undefined:pool.cars[driving],input().forward);
   if(started){
     const m=input();
     const tickCount=catchupSteps(elapsed,simulationAccumulator);
@@ -359,7 +365,14 @@ function frame(t:number){
     physics!.updateScenery([{x,z}]);
     advanceCabin(physics!.cabin,dt);
     hint.classList.toggle('visible',driving===undefined);
-    if(driving===HELICOPTER_ID){
+    if(driving===MOTORCYCLE_ID){
+      const orientation=new THREE.Quaternion(...motorcycleState.q).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(bikePitch-.12,bikeYaw,0,'YXZ')));
+      const eye=new THREE.Vector3(thirdPerson?0:.35,thirdPerson?2.65:1.85,thirdPerson?2.5:4.0).applyQuaternion(new THREE.Quaternion(...motorcycleState.q)).add(new THREE.Vector3(motorcycleState.x,motorcycleState.y,motorcycleState.z));
+      world.setView(eye.x,eye.y,eye.z,motorcycleState.yaw+bikeYaw,bikePitch);world.camera.quaternion.copy(orientation);
+      x=motorcycleState.x;y=motorcycleState.y+1.7;z=motorcycleState.z;
+      interactionHint.textContent='径跡者摩托　'+Math.round(Math.abs(motorcycleState.speed)*3.6)+' km/h　W/S加速/制动　A/D转向　空格制动　F停稳后下车';
+      interactionHint.classList.add('visible');cross.classList.remove('visible');
+    }else if(driving===HELICOPTER_ID){
       const orientation=new THREE.Quaternion(...helicopterState.q).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(flightPitch-.12,flightYaw,0,'YXZ')));
       const eye=new THREE.Vector3(thirdPerson?.6:0,thirdPerson?2.5:6.8,thirdPerson?1.4:11.5).applyQuaternion(new THREE.Quaternion(...helicopterState.q)).add(new THREE.Vector3(helicopterState.x,helicopterState.y,helicopterState.z));
       world.setView(eye.x,eye.y,eye.z,helicopterState.yaw+flightYaw,flightPitch);world.camera.quaternion.copy(orientation);
@@ -413,7 +426,9 @@ function frame(t:number){
       const c=physics!.cabin;
       const inLift=inside(x,z),landing=atLanding(x,z,foot);
       cross.classList.toggle('visible',world.hasInteractionTarget(x,y,z)||inLift||landing);
-      if(nearbyAircraft({x,y,z} as PlayerState,helicopterState)){
+      if(nearbyMotorcycle({x,y,z} as PlayerState,motorcycleState)){
+        interactionHint.textContent=motorcycleState.driver?'摩托正在由其他玩家驾驶':'F　骑上径跡者摩托';interactionHint.classList.add('visible');
+      }else if(nearbyAircraft({x,y,z} as PlayerState,helicopterState)){
         interactionHint.textContent=helicopterState.driver?'直升机正在由其他玩家驾驶':'F　登上同索直升机';interactionHint.classList.add('visible');
       }else if(boatState&&nearbyBoat({x,y,z},boatState)){
         interactionHint.textContent=boatState.driver?'探湖号当前由其他玩家驾驶':'F　登上探湖号小艇';interactionHint.classList.add('visible');
@@ -497,7 +512,7 @@ function frame(t:number){
     interactionHint.classList.remove('visible');
   }
   elevator.update(physics?.cabin??idleCabin(),world.camera.position.x,world.camera.position.z);
-  boatModel.update(boatState,t);helicopterModel.update(helicopterState);
+  boatModel.update(boatState,t);helicopterModel.update(helicopterState);motorcycleModel.update(motorcycleState);
   const mode=document.hidden?'hidden':guide.visible?'map':started?'play':'menu';
   const previewPending=mode==='menu'&&lastMenuDraw===0&&world.previewReady;
   if(mode==='menu'&&!lastMenuDraw){

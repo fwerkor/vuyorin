@@ -28,7 +28,7 @@ const server=createServer(async(req,res)=>{
 const physics=await PhysicsRuntime.create();
 const placePlayer=physics.setActorPosition.bind(physics);
 physics.setActorPosition=(id,state)=>{
-  if(id!=='local'&&state.x===28&&state.z===-67){state.x=34;state.y=5.28;state.z=-62;}
+  if(id!=='local'&&state.x===28&&state.z===-67){state.x=-488;state.y=115.03;state.z=-2398;}
   placePlayer(id,state);
 };
 attachMultiplayer(server,physics,req=>{
