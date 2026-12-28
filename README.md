@@ -31,7 +31,7 @@ The continuous 12.288 × 12.288 km (approximately 151 km²) text-defined contine
 
 Terrain, routes, navigation, visual ground and collision read shared functions. Terrain is generated in a worker at three detail levels. Vegetation and architectural details are batched by chunk; distant tiles are cheaper. Ocean and lake surfaces are separate. New surfaces, clothing, vegetation, geometry and engine audio are generated from code; no binary map/model downloads are required.
 
-The Azure Coast retains the adapted Tokyo Shinjuku building/road vectors from MLIT Project PLATEAU. See [data credits](client/public/royale/credits.html). Only the Aurelia hotel has the existing authored multi-floor interior; frontier buildings currently have exterior architecture and selected accessible observation decks, not full room interiors.
+The Whisper Pine lodge has an accessible south doorway, furnished timber room and a bedside rest point. E beside the bed records a rest note in the local exploration journal without changing shared-world time. The Azure Coast retains the adapted Tokyo Shinjuku building/road vectors from MLIT Project PLATEAU. See [data credits](client/public/royale/credits.html). Only the Aurelia hotel has the existing authored multi-floor interior; frontier buildings currently have exterior architecture and selected accessible observation decks, not full room interiors.
 
 ## Validation
 

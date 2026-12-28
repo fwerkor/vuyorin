@@ -26,6 +26,7 @@ import {previewParameters} from './preview';
 import {BOAT_ID,createBoat,canBoatFloat} from '../shared/watercraft';
 import {ExplorerBoat} from './boat';
 import {nearbyBoat} from '../shared/interactions';
+import {canRest,lodge} from '../shared/shelter';
 
 const canvas=document.getElementById('world') as HTMLCanvasElement;
 const world=new GameWorld(canvas);
@@ -271,9 +272,9 @@ document.addEventListener('keydown',e=>{
   if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();
   if(started&&!e.repeat&&e.code==='KeyM'){releaseAllInputs();guide.toggle();return;}
   if(guide.visible){if(!e.repeat)guide.key(e.code);return;}
-  if(started&&!e.repeat&&e.code==='KeyE'&&trailheadDistance(x,z)<7){
+  if(started&&!e.repeat&&e.code==='KeyE'&&(trailheadDistance(x,z)<7||canRest(x,z))){
     const note=recordFieldNote({x,z},[...discovered]);
-    showToast('探索日志已记录 · '+note.region+'· '+Math.round(x)+' E / '+Math.round(z)+' N');
+    showToast((canRest(x,z)?'已在木床旁休憩，探索日志已记录':'探索日志已记录')+' · '+note.region+'· '+Math.round(x)+' E / '+Math.round(z)+' N');
     return;
   }
   if(started&&!e.repeat&&e.code==='KeyV'&&(driving===undefined||driving===BOAT_ID)){
@@ -401,6 +402,8 @@ function frame(t:number){
         interactionHint.textContent=boatState.driver?'探湖号当前由其他玩家驾驶':'F　登上探湖号小艇';interactionHint.classList.add('visible');
       }else if(closestCar(pool.cars,{x,y,z})){
         interactionHint.textContent='F　上车驾驶';interactionHint.classList.add('visible');
+      }else if(canRest(x,z)){
+        interactionHint.textContent='E　木床旁休憩并记录旅程';interactionHint.classList.add('visible');
       }else if(trailheadDistance(x,z)<7){
         interactionHint.textContent='E　在探索日志中记录此地';interactionHint.classList.add('visible');
       }else if(landing||inLift){
@@ -417,7 +420,7 @@ function frame(t:number){
     heading.textContent=`${['N','NE','E','SE','S','SW','W','NW'][Math.round((((-yaw%(2*Math.PI))+(2*Math.PI))%(2*Math.PI))/(Math.PI/4))%8]} ${String(Math.round(((-yaw%(2*Math.PI))+(2*Math.PI))%(2*Math.PI)*180/Math.PI)).padStart(3,'0')}°`;
     coords.textContent=String(Math.round(x))+' E · '+String(Math.round(z))+' N';
 
-    const localRegion=z< -1900?(SITES.map(s=>({s,d:Math.hypot(x-s.x,z-s.z)})).sort((a,b)=>a.d-b.d)[0].s.name):districts[district(x,z)].name;
+    const localRegion=canRest(x,z)?'听松驿站 · 木屋客房':z< -1900?(SITES.map(s=>({s,d:Math.hypot(x-s.x,z-s.z)})).sort((a,b)=>a.d-b.d)[0].s.name):districts[district(x,z)].name;
     destination.textContent=localRegion+'　·　'+guide.update(x,z,yaw,t)+'　 M 地图';
     discover();
   } else {
@@ -431,7 +434,7 @@ function frame(t:number){
       bay:[-180,60,107,-.82,-.18],lift:[38,5.26,-141,0,0],boat:[-2035,65.5,-2362,.94,-.16]
     };
     const siteViews:Record<string,[number,number,number,number,number]>={
-      whisper:[-465,132,-2367,.31,-.14],mirror:[-2080,77,-1960,0,-.10],wetland:[-3070,58,-1745,0,-.20],
+      whisper:[-465,132,-2367,.31,-.14],lodge:[lodge.x+7,terrainHeight(lodge.x,lodge.z)+2.5,lodge.z+5,0,.10],mirror:[-2080,77,-1960,0,-.10],wetland:[-3070,58,-1745,0,-.20],
       canyon:[2150,183,-2880,0,-.18],watch:[2632,281,-4145,-.1,-.15],summit:[470,465,-5560,0,-.16],
       lake:[-1490,230,-1810,.70,-.18],frontier:[-180,380,-2130,.42,-.24],avatar:[0,0,0,0,0]
     };

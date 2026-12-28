@@ -1,4 +1,5 @@
 import {SITES,jettyDeckHeight} from './frontier-data.js';
+import {shelterAt,shelterFloor,lodge} from './shelter.js';
 import {terrainHeight} from './world.js';
 export interface WorldCollider {x:number;y:number;z:number;w:number;h:number;d:number;kind?:'cylinder'}
 export function landmarkColliders():WorldCollider[]{
@@ -9,7 +10,16 @@ export function landmarkColliders():WorldCollider[]{
       for(const [dx,dz,w,d,h] of [[-30,4,25,17,10],[12,18,30,18,13],[35,-15,20,17,8],[-7,-26,21,18,9]])
         out.push({x:s.x+dx,y:base+h/2,z:s.z+dz,w,h,d});
     }else if(s.kind==='lodge'){
-      out.push({x:s.x,y:base+4.2,z:s.z,w:26,h:8.4,d:17});
+      // Split exterior walls around an actual south doorway; interior furniture remains solid.
+      out.push({x:s.x-13,y:base+4.2,z:s.z,w:.4,h:8.4,d:17});
+      out.push({x:s.x+13,y:base+4.2,z:s.z,w:.4,h:8.4,d:17});
+      out.push({x:s.x,y:base+4.2,z:s.z-8.5,w:26,h:8.4,d:.4});
+      for(const side of [-1,1])out.push({x:s.x+side*7.1,y:base+4.2,z:s.z+8.5,w:11.8,h:8.4,d:.4});
+      out.push({x:s.x,y:base+7.0,z:s.z+8.5,w:3.2,h:2.8,d:.4});
+      out.push({x:s.x-7,y:base+.6,z:s.z-3.3,w:7.4,h:1.2,d:2.1});
+      out.push({x:s.x+6.5,y:base+.55,z:s.z-3.1,w:3.6,h:1.1,d:2.2});
+      out.push({x:s.x+6.5,y:base+1.6,z:s.z-4.2,w:3.6,h:2.1,d:.18});
+      out.push({x:s.x+5,y:base+.65,z:s.z+3,w:3.6,h:1.3,d:2.4});
       for(const dx of [-12,12])out.push({x:s.x+dx,y:base+2,z:s.z+13,w:.45,h:4,d:.45,kind:'cylinder'});
     }else if(s.kind==='lookout'){
       for(const dx of [-7,7])for(const dz of [-7,7])
@@ -33,6 +43,7 @@ export function authoredGround(x:number,z:number):number|undefined{
     }else if(Math.abs(x-s.x+2)<61&&Math.abs(z-s.z-52)<3.6)
       height=Math.max(height??-Infinity,base+.34);
   }
+  if(shelterAt(x,z))height=Math.max(height??-Infinity,shelterFloor(terrainHeight(lodge.x,lodge.z)));
   // Mirror Lake northern jetty, matching the generated timber deck.
   const jetty=jettyDeckHeight(x,z);
   if(jetty!==undefined)height=Math.max(height??-Infinity,jetty);

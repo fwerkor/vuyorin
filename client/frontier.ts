@@ -14,6 +14,7 @@ const materials={
   roof:new T.MeshStandardMaterial({color:'#35474a',roughness:.76,metalness:.2}),
   white:new T.MeshStandardMaterial({color:'#e2ddc9',roughness:.75}),
   red:new T.MeshStandardMaterial({color:'#ba6842',roughness:.75}),
+  teal:new T.MeshStandardMaterial({color:'#456b65',roughness:.86}),
   lamp:new T.MeshStandardMaterial({color:'#ffe0a5',emissive:'#ffca75',emissiveIntensity:1.25}),
 };
 type MaterialKey=keyof typeof materials;
@@ -192,17 +193,32 @@ export function frontierChunk(cx:number,cz:number,lod:number,heightAt:(x:number,
     if(Math.round(s.x/CHUNK_SIZE)!==cx||Math.round(s.z/CHUNK_SIZE)!==cz||lod===2)continue;
     const x=s.x,z=s.z,y=terrainHeight(x,z);
     if(s.kind==='lodge'){
-      arch.box('stone',x,y+.5,z,28,1,19);arch.box('wall',x,y+4.6,z,26,8.2,17);
+      arch.box('stone',x,y+.5,z,28,1,19);
+      arch.box('timber',x,y+.14,z,25.5,.16,16.5);
+      for(const side of [-1,1]){
+        arch.box('wall',x+side*13,y+4.6,z,.4,8.2,17);
+        arch.box('wall',x+side*7.1,y+4.6,z+8.5,11.8,8.2,.4);
+        arch.box('timber',x+side*12.7,y+1.1,z, .16,1.9,16.5);
+      }
+      arch.box('wall',x,y+4.6,z-8.5,26,8.2,.4);
+      arch.box('wall',x,y+7,z+8.5,3.2,2.8,.4);
+      arch.box('timber',x,y+.22,z+8.5,3.1,.22,.8);
       for(const side of [-1,1]){
         const roof=new T.Mesh(new T.BoxGeometry(15.7,.36,20.5),materials.roof);
         roof.position.set(x+side*6.75,y+10.45,z);roof.rotation.z=side*-.40;roof.castShadow=true;group.add(roof);
-        for(let i=-2;i<=2;i++){
+        if(side<0)for(let i=-2;i<=2;i++){
           arch.box('dark',x+i*4.8,y+5,z+side*8.57,3.6,3.4,.12);
           arch.box('glass',x+i*4.8,y+5.1,z+side*8.66,3.15,3.02,.04);
           arch.box('timber',x+i*4.8,y+5.1,z+side*8.71,.1,3.05,.08);
+          arch.box('timber',x+i*4.8,y+5.1,z+side*8.71,3.15,.10,.08);
+        }else for(const dx of [-7,7]){
+          arch.box('dark',x+dx,y+5,z+side*8.57,3.6,3.4,.12);
+          arch.box('glass',x+dx,y+5.1,z+side*8.66,3.15,3.02,.04);
+          arch.box('timber',x+dx,y+5.1,z+side*8.71,.1,3.05,.08);
         }
       }
-      arch.box('dark',x,y+2.65,z+8.62,2.7,4.8,.2);
+      for(const side of [-1,1])arch.box('timber',x+side*1.68,y+2.65,z+8.6,.13,4.8,.32);
+      arch.box('timber',x,y+5.06,z+8.6,3.5,.16,.32);
       arch.box('timber',x,y+.28,z+13,31,.56,10);
       for(const side of [-1,1]){
         arch.box('timber',x+side*12,y+2.3,z+13,.4,4.5,.4);
@@ -210,6 +226,27 @@ export function frontierChunk(cx:number,cz:number,lod:number,heightAt:(x:number,
         arch.box('lamp',x+side*12,y+3.5,z+17.7,.35,.55,.35);
       }
       arch.box('stone',x-9,y+11.5,z-4,2,5,2);
+      // A furnished room, not an inaccessible solid lodge.
+      arch.box('timber',x-7,y+.60,z-3.3,7.4,1.2,2.1);
+      arch.box('dark',x-7,y+1.26,z-3.3,7.5,.12,2.2);
+      for(let i=0;i<8;i++)arch.box('white',x-9.9+i*.78,y+1.43,z-3.25,.49,.23,.49);
+      arch.box('timber',x-7,y+2.9,z-8.15,7.6,.16,.5);
+      for(let i=0;i<9;i++)arch.box(i%3?'white':'copper',x-10.1+i*.78,y+3.2,z-8.1,.34,.58,.31);
+      arch.box('timber',x+6.5,y+.55,z-3.1,3.6,1.1,2.2);
+      arch.box('white',x+6.5,y+1.18,z-3.1,3.6,.20,2.2);
+      arch.box('teal',x+6.5,y+1.30,z-3.1,3.6,.08,2.2);
+      arch.box('timber',x+6.5,y+1.6,z-4.2,3.6,2.1,.18);
+      arch.box('white',x+6.5,y+1.8,z-4.05,1.15,.35,.28);
+      arch.box('timber',x+5,y+.65,z+3,3.6,1.3,2.4);
+      for(const dx of [-1.4,1.4])for(const dz of [-.9,.9])arch.box('timber',x+5+dx,y+.33,z+3+dz,.14,.66,.14);
+      for(const dz of [-1.8,1.8]){
+        arch.box('timber',x+5,y+.55,z+3+dz,1.1,.14,1.1);
+        arch.box('timber',x+5,y+1.0,z+3+dz,1.1,.8,.13);
+      }
+      arch.box('dark',x-1,y+1.7,z-6.5,.12,3.4,.12);
+      arch.box('lamp',x-1,y+3.4,z-6.5,.8,.24,.8);
+      arch.box('dark',x+1.5,y+1.2,z+5.8,1.4,2.4,.7);
+      arch.box('white',x+1.5,y+1.8,z+5.42,1.1,1.1,.04);
       // Trailhead clearing, map lectern and a sheltered picnic table.
       arch.box('stone',x+25,y+.12,z+3,18,.24,14);
       for(const sx of [-1,1])for(const sz of [-1,1])arch.box('timber',x+25+sx*7,y+2,z+3+sz*5,.24,4,.24);
