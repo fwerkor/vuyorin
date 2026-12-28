@@ -247,6 +247,12 @@ export function frontierChunk(cx:number,cz:number,lod:number,heightAt:(x:number,
       arch.box('lamp',x-1,y+3.4,z-6.5,.8,.24,.8);
       arch.box('dark',x+1.5,y+1.2,z+5.8,1.4,2.4,.7);
       arch.box('white',x+1.5,y+1.8,z+5.42,1.1,1.1,.04);
+      // A real shared helicopter pad beside the lodge clearing.
+      arch.box('stone',x+48,y+.08,z-3,18,.16,18);
+      arch.box('white',x+48,y+.18,z-3,1.0,.035,8);
+      arch.box('white',x+48,y+.18,z-3,6,.035,1.0);
+      for(const dx of [-5,5])arch.box('white',x+48+dx,y+.18,z-3,.8,.035,6);
+      for(const dz of [-7,7])arch.box('lamp',x+48,y+.25,z-3+dz,.4,.3,.4);
       // Trailhead clearing, map lectern and a sheltered picnic table.
       arch.box('stone',x+25,y+.12,z+3,18,.24,14);
       for(const sx of [-1,1])for(const sz of [-1,1])arch.box('timber',x+25+sx*7,y+2,z+3+sz*5,.24,4,.24);
