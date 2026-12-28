@@ -336,6 +336,11 @@ export function frontierChunk(cx:number,cz:number,lod:number,heightAt:(x:number,
       for(let i=-2;i<=2;i++)arch.box('dark',x+i*2.3,y+5.1,z+6.19,.13,3.9,.15);
       arch.box('dark',x+4,y+13,z,.19,9,.19);arch.box('red',x+5.7,y+15.5,z,3.4,1.5,.04);
     }else if(s.kind==='canyon'){
+      arch.box('stone',x-62,y+.06,z+38,23,.12,26);
+      arch.box('stone',x-62,y+.07,z+6,18,.14,20);
+      for(let i=0;i<6;i++)arch.box('stone',x-62+(i%3)*2.1,y+.6+(i%2)*.3,z+38+Math.floor(i/3)*2.0,1.6,1.2,1.6);
+      for(const dx of [-72,-52])for(const dz of [25,50])arch.box('lamp',x+dx,y+1,z+dz,.3,2,.3);
+      arch.box('copper',x-62,y+1.4,z+15,5,.20,.2);
       arch.box('stone',x,y+.15,z+14,30,.3,14);
       for(let i=-7;i<=7;i++)arch.box('timber',x+i*2,y+1,z+21,.15,1.8,.15);
       arch.box('timber',x,y+1.85,z+21,30,.18,.2);

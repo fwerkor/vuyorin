@@ -13,6 +13,7 @@ import { DRIVER_TIMEOUT_MS } from '../shared/movement-sync.js';
 import {BoatWorld,BOAT_ID} from '../shared/watercraft.js';
 import {HelicopterWorld,HELICOPTER_ID} from '../shared/aircraft.js';
 import {MotorcycleWorld,MOTORCYCLE_ID} from '../shared/motorcycle.js';
+import {ExcavatorWorld,EXCAVATOR_ID} from '../shared/excavator.js';
 
 interface Actor { lastInputAt:number; socket: WebSocket; user: User; state: PlayerState; input: ClientInput; lastSeq: number; vy: number; grounded: boolean; jumpHeld: boolean; interactHeld:boolean; }
 const actors = new Map<string, Actor>();
@@ -48,6 +49,7 @@ export function attachMultiplayer(server: HTTPServer, physics: PhysicsRuntime,
   const boats=new BoatWorld(physics);
   const helicopters=new HelicopterWorld(physics);
   const motorcycles=new MotorcycleWorld(physics);
+  const excavators=new ExcavatorWorld(physics);
   const activeByUser=new Map<string,string>();
   server.on('upgrade', (req: IncomingMessage, socket, head) => {
     const user = authenticate(req);
@@ -65,7 +67,7 @@ export function attachMultiplayer(server: HTTPServer, physics: PhysicsRuntime,
     if(previousId){
       const previous=actors.get(previousId);
       if(previous){
-        if(previous.state.car===BOAT_ID)boats.release(previous.state);else if(previous.state.car===HELICOPTER_ID)helicopters.release(previous.state);else if(previous.state.car===MOTORCYCLE_ID)motorcycles.release(previous.state);else garage.release(previous.state);
+        if(previous.state.car===BOAT_ID)boats.release(previous.state);else if(previous.state.car===HELICOPTER_ID)helicopters.release(previous.state);else if(previous.state.car===MOTORCYCLE_ID)motorcycles.release(previous.state);else if(previous.state.car===EXCAVATOR_ID)excavators.release(previous.state);else garage.release(previous.state);
         actors.delete(previousId);
         physics.removeActor(previousId);
         previous.socket.close(4009,'Account entered in another tab');
@@ -84,13 +86,14 @@ export function attachMultiplayer(server: HTTPServer, physics: PhysicsRuntime,
     actors.set(id, actor);
     activeByUser.set(user.id,id);
     physics.setActorPosition(id,actor.state);
-    send(socket, { type: 'welcome', id, tickRate: 1000 / TICK_MS, players: [...actors.values()].map(p => p.state), boat:boats.boat, helicopter:helicopters.aircraft, motorcycle:motorcycles.bike });
+    send(socket, { type: 'welcome', id, tickRate: 1000 / TICK_MS, players: [...actors.values()].map(p => p.state), boat:boats.boat, helicopter:helicopters.aircraft, motorcycle:motorcycles.bike, excavator:excavators.machine, stone:excavators.stone });
     socket.on('message', data => {
       let msg: ClientMessage;
       try { msg = JSON.parse(data.toString()) as ClientMessage; } catch { socket.close(1003, 'invalid message'); return; }
       if(actors.get(id)!==actor)return;
       if(msg?.type==='vehicle' && Number.isSafeInteger(msg.requestId) && msg.requestId>0){
-        const action=actor.state.car===MOTORCYCLE_ID||msg.kind==='motorcycle'?motorcycles.toggle(actor.state):
+        const action=actor.state.car===EXCAVATOR_ID||msg.kind==='excavator'?excavators.toggle(actor.state):
+          actor.state.car===MOTORCYCLE_ID||msg.kind==='motorcycle'?motorcycles.toggle(actor.state):
           actor.state.car===HELICOPTER_ID||msg.kind==='helicopter'?helicopters.toggle(actor.state):
           actor.state.car===BOAT_ID||msg.kind==='boat'||msg.boat?boats.toggle(actor.state):{accepted:garage.toggle(actor.state)};
         const accepted=action.accepted;
@@ -100,6 +103,9 @@ export function attachMultiplayer(server: HTTPServer, physics: PhysicsRuntime,
           actor.lastInputAt=Date.now();actor.vy=0;actor.grounded=true;actor.jumpHeld=false;
           actor.input={...DEFAULT_INPUT,yaw:actor.state.yaw};
         }
+      }else if(msg?.type==='operate'&&Number.isSafeInteger(msg.requestId)&&msg.requestId>0){
+        const result=excavators.operate(actor.state);
+        send(socket,{type:'operateResult',requestId:msg.requestId,...result});
       }else if(msg?.type==='floor' && Number.isInteger(msg.floor)){
         if(actor.state.car!==undefined||physics.cabin.duration)return;
         const feet=(a:Actor)=>({x:a.state.x,z:a.state.z,y:a.state.y-EYE_HEIGHT});
@@ -116,7 +122,7 @@ export function attachMultiplayer(server: HTTPServer, physics: PhysicsRuntime,
     });
     const cleanup=()=>{
       // A replaced socket must not remove the new actor or account binding.
-      if(actors.get(id)===actor){if(actor.state.car===BOAT_ID)boats.release(actor.state);else if(actor.state.car===HELICOPTER_ID)helicopters.release(actor.state);else if(actor.state.car===MOTORCYCLE_ID)motorcycles.release(actor.state);else garage.release(actor.state);actors.delete(id);physics.removeActor(id);}
+      if(actors.get(id)===actor){if(actor.state.car===BOAT_ID)boats.release(actor.state);else if(actor.state.car===HELICOPTER_ID)helicopters.release(actor.state);else if(actor.state.car===MOTORCYCLE_ID)motorcycles.release(actor.state);else if(actor.state.car===EXCAVATOR_ID)excavators.release(actor.state);else garage.release(actor.state);actors.delete(id);physics.removeActor(id);}
       if(activeByUser.get(user.id)===id)activeByUser.delete(user.id);
     };
     socket.on('close', cleanup);
@@ -130,7 +136,7 @@ export function attachMultiplayer(server: HTTPServer, physics: PhysicsRuntime,
     const drivers=[];
     for (const actor of actors.values()){
       if(actor.state.car===undefined)integrate(actor,TICK_MS/1000,physics);
-      else if(actor.state.car!==BOAT_ID&&actor.state.car!==HELICOPTER_ID&&actor.state.car!==MOTORCYCLE_ID){
+      else if(actor.state.car!==BOAT_ID&&actor.state.car!==HELICOPTER_ID&&actor.state.car!==MOTORCYCLE_ID&&actor.state.car!==EXCAVATOR_ID){
         const stale=Date.now()-actor.lastInputAt>DRIVER_TIMEOUT_MS;
         drivers.push({player:actor.state,input:stale?{...DEFAULT_INPUT,jump:true}:actor.input});
       }
@@ -149,11 +155,15 @@ export function attachMultiplayer(server: HTTPServer, physics: PhysicsRuntime,
       const stale=Date.now()-actor.lastInputAt>DRIVER_TIMEOUT_MS;
       motorcycles.step(stale?{...DEFAULT_INPUT,jump:true}:actor.input,TICK_MS/1000,actor.state);
     }
+    for(const actor of actors.values())if(actor.state.car===EXCAVATOR_ID){
+      const stale=Date.now()-actor.lastInputAt>DRIVER_TIMEOUT_MS;
+      excavators.step(stale?{...DEFAULT_INPUT,jump:true}:actor.input,TICK_MS/1000,actor.state);
+    }
     physics.world.step();
     if (tick % 2 === 0) for (const actor of actors.values()) {
       const a = actor.state;
       const players = [...actors.values()].filter(b => (b.state.x - a.x) ** 2 + (b.state.z - a.z) ** 2 < MAX_VISIBLE_DISTANCE_SQ).map(b => b.state);
-      send(actor.socket, { type: 'snapshot', cars:[...garage.changed], boat:boats.boat, helicopter:helicopters.aircraft, motorcycle:motorcycles.bike, cabin:physics.cabin, players, ack: actor.lastSeq, time: Date.now(), online: actors.size });
+      send(actor.socket, { type: 'snapshot', cars:[...garage.changed], boat:boats.boat, helicopter:helicopters.aircraft, motorcycle:motorcycles.bike, excavator:excavators.machine, stone:excavators.stone, cabin:physics.cabin, players, ack: actor.lastSeq, time: Date.now(), online: actors.size });
     }
   }, TICK_MS);
   wss.on('close', () => clearInterval(timer));
