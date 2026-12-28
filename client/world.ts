@@ -61,7 +61,6 @@ export class GameWorld {
   private districts:ReturnType<typeof cityDistricts>=[];
   private simplifiedMaterials=new Map<string,THREE.Material>();
   private simpleScene=false;
-  private skyMaterial:THREE.Material;
   private lastDistrictUpdate=0;
   private coastalVisible=true;
   private lake:THREE.Mesh;
@@ -183,7 +182,7 @@ export class GameWorld {
         gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(1.4,1.42,1.5)*(.45+v),clouds);
         #include <tonemapping_fragment>`);
     };
-    this.scene.add(sky); this.sky = sky;this.skyMaterial=sky.material as THREE.Material;
+    this.scene.add(sky); this.sky = sky;
 
     const wtime = { value: 0 };
     const waterMaterial = new THREE.ShaderMaterial({
@@ -191,7 +190,7 @@ export class GameWorld {
       vertexShader: `
         varying vec3 vWorld; varying vec2 vUv;
         void main() { vUv = uv; vec4 world = modelMatrix * vec4(position, 1.0);
-          vWorld = world.xyz; gl_Position = projectionMatrix * viewMatrix * world; }`,
+          vWorld = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * world; }`,
       fragmentShader: `
         precision highp float;
         uniform float time; uniform vec3 sunDirection; uniform vec3 fogColor; uniform vec3 cameraPos;
@@ -222,6 +221,8 @@ export class GameWorld {
     water.scale.set(.34,.26,1);water.position.set(0,SEA_LEVEL+.025,2100);
     const lake=new THREE.Mesh(new THREE.CircleGeometry(1,128),waterMaterial);
     lake.rotation.x=-Math.PI/2;lake.scale.set(LAKE.rx,LAKE.rz,1);
+    // CircleGeometry uses local XY; after the -90deg rotation, local Y maps to world -Z.
+    lake.material=waterMaterial;
     lake.position.set(LAKE.x,LAKE.y,LAKE.z);this.scene.add(lake);this.lake=lake;
     this.coastal.name='azure-coast';this.scene.add(this.coastal);
     this.districts=cityDistricts(buildCity(this.coastal));

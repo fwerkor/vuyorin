@@ -1,6 +1,6 @@
 import {noise2,smoothstep,coastHeight} from './world.js';
 import {LAKE,ROUTES,SITES,nearestRoute,type FrontierSite} from './frontier-data.js';
-export {LAKE,ROUTES,SITES,nearestRoute,roadHeight} from './frontier-data.js';
+export {LAKE,ROUTES,SITES,MIRROR_JETTY,nearestRoute,roadHeight} from './frontier-data.js';
 export {nearestLandmark} from './landmarks.js';
 export type Biome='meadow'|'forest'|'lake'|'wetland'|'canyon'|'alpine'|'snow'|'road';
 function fbm(x:number,z:number){return noise2(x,z)*.56+noise2(x*2.03,z*2.03)*.28+noise2(x*4.13,z*4.13)*.11+noise2(x*8.2,z*8.2)*.05;}

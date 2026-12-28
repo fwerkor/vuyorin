@@ -6,6 +6,7 @@ export interface FrontierSite {
   kind:'lodge'|'village'|'lookout'|'canyon'|'summit'|'wetland';
 }
 export const LAKE={x:-1840,z:-2560,rx:610,rz:465,y:58};
+export const MIRROR_JETTY={name:'镜湖北岸码头',x:-2045,z:-2374,landZ:-2320,tipZ:-2384,width:5.6,y:58.5};
 export const SITES:readonly FrontierSite[]=[
   {id:'whisper',name:'听松林间驿站',subtitle:'针叶林 · 山野补给',x:-510,z:-2440,y:113,radius:100,kind:'lodge'},
   {id:'mirror',name:'镜湖聚落',subtitle:'高山湖 · 湖畔栈道',x:-2080,z:-2130,y:66,radius:150,kind:'village'},

@@ -9,7 +9,10 @@ import {PhysicsRuntime} from '../../shared/physics.js';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../../dist');
 const server=createServer(async(req,res)=>{
   if(req.url==='/api/me'){
-    res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({authenticated:true,user:{id:'browser-test',name:'在线测试员'}}));return;
+    const match=req.headers.cookie?.match(/(?:^|; )test_player=([^;]+)/);
+    const id=match?decodeURIComponent(match[1]):'browser-test';
+    if(!match)res.setHeader('Set-Cookie','test_player='+encodeURIComponent('player-'+Math.random().toString(36).slice(2))+'; Path=/; HttpOnly');
+    res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({authenticated:true,user:{id,name:'在线测试员'}}));return;
   }
   const pathname=new URL(req.url??'/', 'http://localhost').pathname;
   const file=path.join(root,pathname==='/'?'index.html':pathname.replace(/^\//,''));
@@ -22,5 +25,13 @@ const server=createServer(async(req,res)=>{
   }catch{res.writeHead(404);res.end();}
 });
 const physics=await PhysicsRuntime.create();
-attachMultiplayer(server,physics,()=>({id:'browser-test',name:'在线测试员'}));
+const placePlayer=physics.setActorPosition.bind(physics);
+physics.setActorPosition=(id,state)=>{
+  if(id!=='local'&&state.x===28&&state.z===-67){state.x=-2046;state.y=60.2;state.z=-2379;}
+  placePlayer(id,state);
+};
+attachMultiplayer(server,physics,req=>{
+  const id=req.headers.cookie?.match(/(?:^|; )test_player=([^;]+)/)?.[1];
+  return id?{id:decodeURIComponent(id),name:'在线测试员'}:null;
+});
 server.listen(Number(process.env.PORT??3300),'127.0.0.1',()=>console.log('Online browser test server ready'));

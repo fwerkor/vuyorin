@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {CHUNK_SIZE,terrainHeight,hash2,smoothstep} from '../shared/world';
-import {LAKE,ROUTES,SITES,nearestRoute} from '../shared/frontier';
+import {LAKE,ROUTES,SITES,nearestRoute,MIRROR_JETTY} from '../shared/frontier';
 import {paint} from './terrain-data';
 import {surface} from './surfaces';
 
@@ -228,6 +228,22 @@ export function frontierChunk(cx:number,cz:number,lod:number,heightAt:(x:number,
           if(i%3===0)arch.box('dark',xx,y+.43,z+52+side*2.45,.32,.18,.42);
         }
       }
+      for(let i=0;i<20;i++){
+        const zz=-2150-i*8.5,yy=heightAt(35,zz);
+        arch.box('stone',35,yy+.055,zz,3.3,.11,8.65);
+        if(i%3===0){
+          arch.box('timber',37,yy+1.35,zz,.12,2.7,.12);
+          arch.box('lamp',37,yy+2.64,zz,.35,.28,.35);
+        }
+      }
+      // Northern jetty reaches the actual navigable shore of Mirror Lake.
+      for(let i=0;i<29;i++){
+        const zz=MIRROR_JETTY.landZ-i*2.2;
+        arch.box('timber',MIRROR_JETTY.x,MIRROR_JETTY.y-.14,zz,MIRROR_JETTY.width,.28,2.25);
+        if(i%4===0)for(const side of [-1,1])arch.box('timber',35+side*2.35,56.5,zz,.27,4.2,.27);
+        if(i%5===0)arch.box('dark',32.4,58.63,zz,.30,.18,.42);
+      }
+      arch.box('timber',MIRROR_JETTY.x,MIRROR_JETTY.y-.14,MIRROR_JETTY.tipZ,13,.28,4);
       for(const dx of [-38,35]){
         arch.box('timber',x+dx,y+.12,z+67,5.6,.24,31);
         for(const dz of [58,68,79])for(const side of [-1,1])
