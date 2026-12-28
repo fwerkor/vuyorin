@@ -121,6 +121,8 @@ function jettyChunk(group:T.Group,arch:Architecture,cx:number,cz:number,lod:numb
     if(i%5===0)arch.box('dark',MIRROR_JETTY.x-2.6,MIRROR_JETTY.y+.13,z,.30,.18,.42);
   }
   arch.box('timber',MIRROR_JETTY.x,MIRROR_JETTY.y-.14,MIRROR_JETTY.tipZ,13,.28,4);
+  for(let i=0;i<9;i++)arch.box('timber',MIRROR_JETTY.x-6-i*1.8,MIRROR_JETTY.y-.14,MIRROR_JETTY.tipZ-5,2,.28,3.2);
+  for(const x of [MIRROR_JETTY.x-10,MIRROR_JETTY.x-20])arch.box('timber',x,MIRROR_JETTY.y-2,MIRROR_JETTY.tipZ-5,.25,4.2,.25);
 }
 export function frontierChunk(cx:number,cz:number,lod:number,heightAt:(x:number,z:number)=>number):T.Group{
   const group=new T.Group(),road=roadChunk(cx,cz,lod,heightAt);if(road)group.add(road);

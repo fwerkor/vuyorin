@@ -10,7 +10,7 @@ export const LAKE={x:-1840,z:-2560,rx:610,rz:465,y:58};
 export const MIRROR_JETTY={name:'镜湖北岸码头',x:-2045,z:-2374,landZ:-2320,tipZ:-2384,width:5.6,y:58.5,rampLength:24};
 export function jettyDeckHeight(x:number,z:number):number|undefined{
   const atTip=Math.abs(x-MIRROR_JETTY.x)<6.5&&Math.abs(z-MIRROR_JETTY.tipZ)<2.1;
-  if(atTip)return MIRROR_JETTY.y;
+  if(atTip||x<MIRROR_JETTY.x-5&&x>MIRROR_JETTY.x-24&&Math.abs(z-(MIRROR_JETTY.tipZ-5))<1.7)return MIRROR_JETTY.y;
   if(Math.abs(x-MIRROR_JETTY.x)>MIRROR_JETTY.width/2+.05)return;
   if(z>MIRROR_JETTY.landZ+MIRROR_JETTY.rampLength)return;
   if(z>=MIRROR_JETTY.landZ-2){
