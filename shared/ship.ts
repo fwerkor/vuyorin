@@ -12,11 +12,12 @@ export function createShip():Ship{
   const x=MIRROR_JETTY.x-26,z=MIRROR_JETTY.tipZ-6;
   return {kind:'ship',id:SHIP_ID,x,y:LAKE.y-.22,z,yaw:0,q:[0,0,0,1],speed:0,steer:0,driver:'',turn:0,lateral:0,gear:0,rpm:0,shift:0,handbrake:true,wheels:[0,0,0,0],contact:15,vy:0,roll:0,pitch:0,radar:0};
 }
+export const SHIP_GANGWAY={id:'ship-gangway',name:'镜湖探索舰舫梯',x:MIRROR_JETTY.x-23,z:MIRROR_JETTY.tipZ-5};
 export function nearbyShip(player:PlayerState,ship:{x:number;y:number;z:number}):boolean{
   return Math.hypot(player.x-ship.x,player.z-ship.z)<11&&Math.abs(player.y-ship.y-1.7)<3.5;
 }
 export function shipExit(ship:Ship):{x:number;y:number;z:number}|undefined{
-  const p={x:MIRROR_JETTY.x-23,z:MIRROR_JETTY.tipZ-5,y:groundHeight(MIRROR_JETTY.x-23,MIRROR_JETTY.tipZ-5)+1.7};
+  const p={...SHIP_GANGWAY,y:groundHeight(SHIP_GANGWAY.x,SHIP_GANGWAY.z)+1.7};
   return Math.hypot(ship.x-p.x,ship.z-p.z)<10?p:undefined;
 }
 export class ShipWorld{
@@ -46,7 +47,7 @@ export class ShipWorld{
   release(player:PlayerState){
     if(player.car!==SHIP_ID||this.ship.driver!==player.id)return;
     this.ship.driver='';delete player.car;
-    Object.assign(player,{x:MIRROR_JETTY.x-23,y:groundHeight(MIRROR_JETTY.x-23,MIRROR_JETTY.tipZ-5)+1.7,z:MIRROR_JETTY.tipZ-5});
+    Object.assign(player,{...SHIP_GANGWAY,y:groundHeight(SHIP_GANGWAY.x,SHIP_GANGWAY.z)+1.7});
     this.physics.setActorPosition(player.id,player);
   }
   step(input:ClientInput,dt:number,player:PlayerState){
@@ -65,7 +66,7 @@ export class ShipWorld{
     this.angular+=(s.steer*Math.min(.6,Math.abs(along)*.12)*Math.sign(along||1)-this.angular)*(1-Math.exp(-step*1.3));
     this.yaw=wrapAngle(this.yaw+this.angular*step);
     const nextX=s.x+this.velocity.x*step,nextZ=s.z+this.velocity.z*step;
-    const onJetty=Math.abs(nextX-MIRROR_JETTY.x)<8&&nextZ<=MIRROR_JETTY.landZ+3&&nextZ>=MIRROR_JETTY.tipZ-8;
+    const onJetty=nextX>MIRROR_JETTY.x-5&&nextX<MIRROR_JETTY.x+8&&nextZ<=MIRROR_JETTY.landZ+3&&nextZ>=MIRROR_JETTY.tipZ-8;
     if(canBoatFloat(nextX,nextZ)&&!onJetty){s.x=nextX;s.z=nextZ;}
     else{this.velocity.multiplyScalar(-.08);this.angular*=.3;}
     this.roll+=((-input.strafe*along*.003)-this.roll)*(1-Math.exp(-step*.8));
