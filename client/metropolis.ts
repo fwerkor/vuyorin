@@ -6,6 +6,7 @@ import {BUILDINGS} from '../shared/city';
 import {CITY_BASE} from '../shared/world';
 
 import {surface} from './surfaces';
+import {batchStaticMeshes} from './static-batches';
 export {surface} from './surfaces';
 
 class ShapeBatch{
@@ -69,7 +70,6 @@ function architecture(scene:T.Object3D){
     return districts.get(key)!;
   };
   const stone=new T.Color('#8a857d');
-  const sections=new Map<string,{matrix:T.Matrix4,color:T.Color}[]>();
   const base=CITY_BASE+.04;
   const identity=new T.Color('#ffffff');
   for(const b of BUILDINGS){
@@ -160,6 +160,8 @@ function architecture(scene:T.Object3D){
   }
   const neutral=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.76});
   const cube=new T.BoxGeometry(),mat=new T.MeshStandardMaterial({roughness:.67});
+  const facadeMaterials=designs.map((_,i)=>drawSection(i));
+  const shopMaterials=shops.map((_,i)=>drawSection(i,true));
   for(const [key,district] of districts){
     const [x,z]=key.split(',').map(Number),group=new T.Group();
     group.name='city-district';group.userData.center={x:x*220+110,z:z*220+110};
@@ -168,8 +170,8 @@ function architecture(scene:T.Object3D){
       const mesh=batch.mesh(m);mesh.castShadow=true;group.add(mesh);
     };
     add(district.roofs,neutral);
-    district.fronts.forEach((a,i)=>add(a,drawSection(i)));
-    district.units.forEach((a,i)=>add(a,drawSection(i,true)));
+    district.fronts.forEach((a,i)=>add(a,facadeMaterials[i]));
+    district.units.forEach((a,i)=>add(a,shopMaterials[i]));
     if(district.parts.length){
       const mesh=new T.InstancedMesh(cube,mat,district.parts.length);
       district.parts.forEach(({matrix,color},i)=>{mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,color);});
@@ -191,7 +193,7 @@ export function cityDistricts(city:T.Object3D):{center:{x:number;z:number};detai
     return {center,detail,simple};
   });
 }
-export function buildCity(parent:T.Object3D):T.Group{
+export function buildCity(parent:T.Group):T.Group{
   const city=new T.Group();city.name='azure-coast-city';
-  streets(city);architecture(city);parent.add(city);return city;
+  streets(city);architecture(city);parent.add(city);batchStaticMeshes(parent);return city;
 }

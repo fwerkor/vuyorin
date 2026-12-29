@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {batchStaticMeshes} from './static-batches';
 import type {Motorcycle} from '../shared/motorcycle';
 export class MotorcycleModel{
   readonly group=new T.Group();
@@ -40,6 +41,7 @@ export class MotorcycleModel{
     add(new T.SphereGeometry(.15,12,8),dark,0,1.32,.25);
     add(new T.BoxGeometry(.36,.58,.24),paint,0,1.1,.17).rotation.x=-.22;
     add(new T.BoxGeometry(.36,.11,.3),dark,0,.75,.42);
+    batchStaticMeshes(this.group,new Set([this.steering,...this.wheels]));
   }
   update(bike:Motorcycle){
     this.group.position.set(bike.x,bike.y,bike.z);this.group.quaternion.set(...bike.q);

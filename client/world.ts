@@ -18,7 +18,6 @@ import { remoteBlendFactor } from '../shared/movement-sync';
 import { WorldStreamer } from './streamer';
 import {coastalArchitectureVisible} from './render-policy';
 import {previewParameters,scenicPreviewPositions} from './preview';
-import {preserveQualityMaterial} from '../shared/render-quality';
 
 function labelSprite(name: string): THREE.Sprite {
   const canvas = document.createElement('canvas');
@@ -46,6 +45,10 @@ export class GameWorld {
   private sky: Sky;
   private streamer: WorldStreamer;
   private avatars = new Map<string, Avatar>();
+  private direction=new THREE.Vector3();
+  private target=new THREE.Vector3();
+  private delta=new THREE.Vector3();
+  private cameraObjects:THREE.Object3D[]=[];
   private sun: THREE.DirectionalLight;
 
   private elapsed = 0;
@@ -56,12 +59,11 @@ export class GameWorld {
   private qualityClock=0;
   private adaptive=true;
   private lastRegion='';
+  private regionAnchor={x:0,z:0};
   private regionElement=document.getElementById('region')!;
   private performanceElement=document.getElementById('performance')!;
   private coastal=new THREE.Group();
   private districts:ReturnType<typeof cityDistricts>=[];
-  private simplifiedMaterials=new Map<string,THREE.Material>();
-  private simpleScene=false;
   private lastDistrictUpdate=0;
   qualityChange?: (low:boolean)=>void;
   private coastalVisible=true;
@@ -89,38 +91,15 @@ export class GameWorld {
     this.composer.setSize(innerWidth,innerHeight);
   }
   private applyTier(){
+    // Never silently downgrade the visual pipeline. Explicit LOW is an opt-in
+    // budget mode; AUTO keeps the same native-resolution, PBR, shadows and FX.
     this.renderScale=1;
-    const low=this.tier==='low';
-    if(this.simpleScene!==low){
-      this.simpleScene=low;
-      this.sky.visible=!low;
-      this.scene.traverse(object=>{
-        if(!(object instanceof THREE.Mesh))return;
-        if(low){
-          const originals=Array.isArray(object.material)?object.material:[object.material];
-          object.userData.fullMaterial=object.material;
-          const simplified=originals.map(original=>{
-            if(preserveQualityMaterial(original))return original;
-            if(!this.simplifiedMaterials.has(original.uuid)){
-              const source=original as THREE.MeshStandardMaterial;
-              this.simplifiedMaterials.set(original.uuid,new THREE.MeshLambertMaterial({
-                color:source.color?.clone()??new THREE.Color('#ffffff'),map:source.map??null,
-                vertexColors:source.vertexColors,side:source.side,transparent:source.transparent,
-                opacity:source.opacity,alphaTest:source.alphaTest,depthWrite:source.depthWrite
-              }));
-            }
-            return this.simplifiedMaterials.get(original.uuid)!;
-          });
-          object.material=simplified.length===1?simplified[0]:simplified;
-        }else if(object.userData.fullMaterial)object.material=object.userData.fullMaterial;
-      });
-    }
-    this.renderer.shadowMap.enabled=!low;
-    this.bloom.enabled=!low;
-    this.fxaa.enabled=!low;
-    this.sun.castShadow=!low;
+    this.renderer.shadowMap.enabled=true;
+    this.bloom.enabled=true;
+    this.fxaa.enabled=true;
+    this.sun.castShadow=true;
     this.streamer.setQuality(this.tier);
-    this.qualityChange?.(low);
+    this.qualityChange?.(false);
     this.applyResolution();
   }
 
@@ -130,7 +109,7 @@ export class GameWorld {
     const requestedTier=new URLSearchParams(location.search).get('quality');
     if(requestedTier==='low'||requestedTier==='high'||requestedTier==='balanced')this.tier=requestedTier;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.tier!=='low', powerPreference: 'high-performance', alpha: false });
-    this.renderer.setPixelRatio(Math.min(1, devicePixelRatio));
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio,2));
     this.renderer.setSize(innerWidth, innerHeight);
     this.renderer.info.autoReset=false;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -262,12 +241,12 @@ export class GameWorld {
   hasInteractionTarget(x:number,y:number,z:number):boolean {
     // Reticle is contextual: other players are the only nearby potential target in v0.1.
     this.camera.updateMatrixWorld();
-    const direction=new THREE.Vector3();
+    const direction=this.direction;
     this.camera.getWorldDirection(direction);
-    const target=new THREE.Vector3();
+    const target=this.target;
     for(const avatar of this.avatars.values()){
-      target.copy(avatar.mesh.position).add(new THREE.Vector3(0,1.55,0));
-      const delta=target.sub(this.camera.position);
+      target.copy(avatar.mesh.position).add(this.delta.set(0,1.55,0));
+      const delta=this.delta.copy(target).sub(this.camera.position);
       const d=delta.length();
       if(d<3.8 && d>0.2 && delta.normalize().dot(direction)>.9)return true;
     }
@@ -291,7 +270,7 @@ export class GameWorld {
         mesh.position.set(p.x,p.y-1.7,p.z);mesh.rotation.y=p.yaw;
         this.scene.add(mesh);avatar={mesh,target:new THREE.Vector3(p.x,p.y-1.7,p.z),yaw:p.yaw,outfitKey,stableSnapshots:0};this.avatars.set(p.id,avatar);
       }
-      const stable=avatar.target.distanceToSquared(new THREE.Vector3(p.x,p.y-1.7,p.z))<1e-8;
+      const stable=avatar.target.distanceToSquared(this.delta.set(p.x,p.y-1.7,p.z))<1e-8;
       avatar.stableSnapshots=stable?avatar.stableSnapshots+1:0;
       avatar.target.set(p.x,p.y-1.7,p.z);
       avatar.yaw=p.yaw;
@@ -309,7 +288,8 @@ export class GameWorld {
   cameraClearance(origin:THREE.Vector3,direction:THREE.Vector3,maxDistance:number):number{
     this.camera.updateMatrixWorld();
     const ray=new THREE.Raycaster(origin,direction,.18,maxDistance);
-    const objects:THREE.Object3D[]=[this.coastal,...this.streamer.visibleGroups()];
+    const objects=this.cameraObjects;
+    objects.length=0;objects.push(this.coastal,...this.streamer.visibleGroups());
     const hit=ray.intersectObjects(objects,true).find(h=>{
       const object=h.object as THREE.Mesh;
       const material=object.material as THREE.Material;
@@ -337,8 +317,8 @@ export class GameWorld {
       if(next!==this.tier){this.tier=next;this.applyTier();}
     }
     const x=this.camera.position.x,z=this.camera.position.z;
-    const region=z< -1900?nearestLandmark(x,z).site.name:'雾曜海岸城';
-    if(region!==this.lastRegion){this.lastRegion=region;this.regionElement.textContent=region;}
+    const region=z< -1900?(this.lastRegion&&Math.hypot(x-this.regionAnchor.x,z-this.regionAnchor.z)<90?this.lastRegion:nearestLandmark(x,z).site.name):'雾曜海岸城';
+    if(region!==this.lastRegion){this.lastRegion=region;this.regionElement.textContent=region;this.regionAnchor={x,z};}
     const coast=coastalArchitectureVisible(x,z,z< -1900);
     if(coast!==this.coastalVisible){this.coastalVisible=coast;this.coastal.visible=coast;}
     if(now-this.lastDistrictUpdate>350){
@@ -354,7 +334,7 @@ export class GameWorld {
     this.lake.visible=Math.hypot(x-LAKE.x,z-LAKE.z)<2300;
     // Keep the shadow camera fixed between refreshes to avoid sliding shadows.
     const loaded=this.streamer.stats().loaded;
-    const key=this.tier==='low'?'off':Math.round(x/8)+','+Math.round(z/8)+','+Math.min(loaded,36)+','+Math.floor(this.elapsed*(this.softwareRenderer?.2:1));
+    const key=this.tier==='low'?'off':Math.round(x/8)+','+Math.round(z/8)+','+Math.min(loaded,36);
     if(this.sun.userData.shadowKey!==key&&this.tier!=='low'){
       this.sun.userData.shadowKey=key;
       this.renderer.shadowMap.needsUpdate=true;
@@ -363,11 +343,11 @@ export class GameWorld {
     }
     this.sky.position.set(x,this.camera.position.y*.15,z);
     for(const a of this.avatars.values()){
-      a.mesh.position.lerp(a.target,remoteBlendFactor(
-        a.mesh.position.distanceTo(a.target),dt,a.stableSnapshots>0));
-      let delta=(a.yaw-a.mesh.rotation.y + Math.PI*3)%(Math.PI*2)-Math.PI;
+      const distance=a.mesh.position.distanceTo(a.target);
+      a.mesh.position.lerp(a.target,remoteBlendFactor(distance,dt,a.stableSnapshots>0));
+      const delta=(a.yaw-a.mesh.rotation.y + Math.PI*3)%(Math.PI*2)-Math.PI;
       a.mesh.rotation.y+=delta*Math.min(1,dt*10);
-      animateAvatar(a.mesh,dt,Math.min(12,a.mesh.position.distanceTo(a.target)/Math.max(dt,.01)));
+      animateAvatar(a.mesh,dt,Math.min(12,distance/Math.max(dt,.01)));
     }
     this.renderer.info.reset();
     if(this.tier==='low')this.renderer.setRenderTarget(null),this.renderer.render(this.scene,this.camera);

@@ -36,6 +36,12 @@ export class MotorPool{
   private layers:T.InstancedMesh[]=[];
   private wheels:T.InstancedMesh[]=[];
   private spin=new Float32Array(Math.max(...this.cars.map(c=>c.id))+1);
+  private matrix=new T.Matrix4();
+  private wheelMatrix=new T.Matrix4();
+  private quaternion=new T.Quaternion();
+  private targetQuaternion=new T.Quaternion();
+  private axisY=new T.Vector3(0,1,0);
+  private paintColors=paint.map(color=>new T.Color(color));
   constructor(scene:T.Scene){
     const n=this.cars.length;
     const add=(g:T.BufferGeometry,color:string,metal=.25,wheel=false)=>{
@@ -79,12 +85,12 @@ export class MotorPool{
   private draw(c:Car,dt:number){
     const slot=this.slots.get(c.id);
     if(slot===undefined)return;
-    const m=new T.Matrix4().makeRotationFromQuaternion(new T.Quaternion(...c.q)).setPosition(c.x,c.y,c.z);
+    const m=this.matrix.makeRotationFromQuaternion(this.quaternion.fromArray(c.q)).setPosition(c.x,c.y,c.z);
     if(c.id===this.hidden)m.makeTranslation(0,-800,0);
     for(const mesh of this.layers){mesh.setMatrixAt(slot,m);mesh.instanceMatrix.needsUpdate=true;}
     this.spin[c.id]-=c.speed*dt/.354;
     for(let j=0;j<4;j++){
-      const t=new T.Matrix4().makeRotationY(j<2?c.steer:0).multiply(new T.Matrix4().makeRotationX(this.spin[c.id]));
+      const t=this.wheelMatrix.makeRotationY(j<2?c.steer:0).multiply(this.matrix.makeRotationX(this.spin[c.id]));
       t.setPosition(j%2?.871:-.871,c.wheels[j],j<2?-1.36:1.36).premultiply(m);
       for(const mesh of this.wheels){mesh.setMatrixAt(4*slot+j,t);mesh.instanceMatrix.needsUpdate=true;}
     }
@@ -117,7 +123,7 @@ export class MotorPool{
         if(Math.hypot(x-c.x,z-c.z)>275)continue;
         const slot=this.slots.size;
         this.slots.set(c.id,slot);
-        body.setColorAt(slot,new T.Color(paint[(c.id*17)%paint.length]));
+        body.setColorAt(slot,this.paintColors[c.id%paint.length]);
         this.draw(c,0);
       }
       body.instanceColor!.needsUpdate=true;
@@ -136,7 +142,7 @@ export class MotorPool{
       v.x+=(c.x-lead*(sin*c.speed+cos*c.lateral)-v.x)*a;
       v.z+=(c.z-lead*(cos*c.speed-sin*c.lateral)-v.z)*a;
       v.y+=(c.y+c.vy*lead-v.y)*a;
-      const target=new T.Quaternion(...c.q).premultiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),lead*c.turn));
+      const target=this.targetQuaternion.fromArray(c.q).premultiply(this.quaternion.setFromAxisAngle(this.axisY,lead*c.turn));
       v.q=new T.Quaternion(...v.q).slerp(target,a).toArray();
       for(let j=0;j<4;j++)v.wheels[j]+=(c.wheels[j]-v.wheels[j])*a;
       v.yaw=blendHeading(v.yaw,c.yaw+lead*c.turn,a);

@@ -43,6 +43,7 @@ const world=new GameWorld(canvas);
 const pool=new MotorPool(world.scene);
 world.qualityChange=low=>pool.setQuality(low);pool.setQuality(world.lowQuality);
 const cockpit=new Cockpit(world.scene);
+cockpit.finish();
 const boatModel=new ExplorerBoat(world.scene);
 const helicopterModel=new HelicopterModel(world.scene);
 const motorcycleModel=new MotorcycleModel(world.scene);
@@ -69,6 +70,8 @@ let driving:number|undefined;
 let thirdPerson=false;
 let localAvatar:ReturnType<typeof createAvatar>|null=null;
 const self=new THREE.Vector3(),cameraTarget=new THREE.Vector3(),cameraOffset=new THREE.Vector3();
+const viewOrientation=new THREE.Quaternion(),viewTilt=new THREE.Quaternion(),viewEye=new THREE.Vector3(),viewPosition=new THREE.Vector3(),viewEuler=new THREE.Euler(0,0,0,'YXZ');
+const vehicleOrientation=new THREE.Quaternion();
 let discoveryTimer:ReturnType<typeof setTimeout>|undefined;
 let cameraDistance=4.8;
 const cameraRay=new THREE.Raycaster();
@@ -396,44 +399,44 @@ function frame(t:number){
     advanceCabin(physics!.cabin,dt);
     hint.classList.toggle('visible',driving===undefined);
     if(driving===SHIP_ID){
-      const orientation=new THREE.Quaternion(...shipState.q).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(shipPitch-.08,shipYaw,0,'YXZ')));
-      const eye=new THREE.Vector3(shipCabin?0:4.5,shipCabin?4.8:6.0,shipCabin?-.05:12).applyQuaternion(new THREE.Quaternion(...shipState.q)).add(new THREE.Vector3(shipState.x,shipState.y,shipState.z));
+      const orientation=viewOrientation.fromArray(shipState.q).multiply(viewTilt.setFromEuler(viewEuler.set(shipPitch-.08,shipYaw,0,'YXZ')));
+      const eye=viewEye.set(shipCabin?0:4.5,shipCabin?4.8:6.0,shipCabin?-.05:12).applyQuaternion(vehicleOrientation.fromArray(shipState.q)).add(viewPosition.set(shipState.x,shipState.y,shipState.z));
       world.setView(eye.x,eye.y,eye.z,shipState.yaw+shipYaw,shipPitch);world.camera.quaternion.copy(orientation);
       x=shipState.x;y=shipState.y+1.7;z=shipState.z;
       interactionHint.textContent='镜湖探索舰　'+Math.round(Math.abs(shipState.speed)*3.6)+' km/h　W/S推进　A/D舵　空格系泊　C舰桥/甲板　F码头下船';
       interactionHint.classList.add('visible');cross.classList.remove('visible');
     }else if(driving===AIRPLANE_ID){
-      const orientation=new THREE.Quaternion(...airplaneState.q).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(airplanePitch-.08,airplaneYaw,0,'YXZ')));
-      const eye=new THREE.Vector3(thirdPerson?0:1.5,thirdPerson?2.7:4.8,thirdPerson?1.5:9.5).applyQuaternion(new THREE.Quaternion(...airplaneState.q)).add(new THREE.Vector3(airplaneState.x,airplaneState.y,airplaneState.z));
+      const orientation=viewOrientation.fromArray(airplaneState.q).multiply(viewTilt.setFromEuler(viewEuler.set(airplanePitch-.08,airplaneYaw,0,'YXZ')));
+      const eye=viewEye.set(thirdPerson?0:1.5,thirdPerson?2.7:4.8,thirdPerson?1.5:9.5).applyQuaternion(vehicleOrientation.fromArray(airplaneState.q)).add(viewPosition.set(airplaneState.x,airplaneState.y,airplaneState.z));
       world.setView(eye.x,eye.y,eye.z,airplaneState.yaw+airplaneYaw,airplanePitch);world.camera.quaternion.copy(orientation);
       x=airplaneState.x;y=airplaneState.y+1.7;z=airplaneState.z;
       interactionHint.textContent='草鹰固定翼　'+Math.round(Math.abs(airplaneState.speed)*3.6)+' km/h　高度 '+Math.max(0,Math.round(airplaneState.y-groundHeight(airplaneState.x,airplaneState.z)))+' m　W/S滑跑加速/减速　A/D转向　E下降　F停稳后下机';
       interactionHint.classList.add('visible');cross.classList.remove('visible');
     }else if(driving===EXCAVATOR_ID){
-      const orientation=new THREE.Quaternion(...excavatorState.q).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(excavatorPitch-.12,excavatorYaw,0,'YXZ')));
-      const eye=new THREE.Vector3(thirdPerson?-.4:-5.4,thirdPerson?3.5:5.8,thirdPerson?1.7:8.5).applyQuaternion(new THREE.Quaternion(...excavatorState.q)).add(new THREE.Vector3(excavatorState.x,excavatorState.y,excavatorState.z));
+      const orientation=viewOrientation.fromArray(excavatorState.q).multiply(viewTilt.setFromEuler(viewEuler.set(excavatorPitch-.12,excavatorYaw,0,'YXZ')));
+      const eye=viewEye.set(thirdPerson?-.4:-5.4,thirdPerson?3.5:5.8,thirdPerson?1.7:8.5).applyQuaternion(vehicleOrientation.fromArray(excavatorState.q)).add(viewPosition.set(excavatorState.x,excavatorState.y,excavatorState.z));
       world.setView(eye.x,eye.y,eye.z,excavatorState.yaw+excavatorYaw,excavatorPitch);world.camera.quaternion.copy(orientation);
       x=excavatorState.x;y=excavatorState.y+1.7;z=excavatorState.z;
       interactionHint.textContent='山脉挖掆机　'+Math.round(Math.abs(excavatorState.speed)*3.6)+' km/h　W/S山地驱动　E降臂　Q铲装/卸料　'+(excavatorState.loaded?'已装载石料':'空斗')+'　F停稳后下车';
       interactionHint.classList.add('visible');cross.classList.remove('visible');
     }else if(driving===MOTORCYCLE_ID){
-      const orientation=new THREE.Quaternion(...motorcycleState.q).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(bikePitch-.12,bikeYaw,0,'YXZ')));
-      const eye=new THREE.Vector3(thirdPerson?0:.35,thirdPerson?2.65:1.85,thirdPerson?2.5:4.0).applyQuaternion(new THREE.Quaternion(...motorcycleState.q)).add(new THREE.Vector3(motorcycleState.x,motorcycleState.y,motorcycleState.z));
+      const orientation=viewOrientation.fromArray(motorcycleState.q).multiply(viewTilt.setFromEuler(viewEuler.set(bikePitch-.12,bikeYaw,0,'YXZ')));
+      const eye=viewEye.set(thirdPerson?0:.35,thirdPerson?2.65:1.85,thirdPerson?2.5:4.0).applyQuaternion(vehicleOrientation.fromArray(motorcycleState.q)).add(viewPosition.set(motorcycleState.x,motorcycleState.y,motorcycleState.z));
       world.setView(eye.x,eye.y,eye.z,motorcycleState.yaw+bikeYaw,bikePitch);world.camera.quaternion.copy(orientation);
       x=motorcycleState.x;y=motorcycleState.y+1.7;z=motorcycleState.z;
       interactionHint.textContent='径跡者摩托　'+Math.round(Math.abs(motorcycleState.speed)*3.6)+' km/h　W/S加速/制动　A/D转向　空格制动　F停稳后下车';
       interactionHint.classList.add('visible');cross.classList.remove('visible');
     }else if(driving===HELICOPTER_ID){
-      const orientation=new THREE.Quaternion(...helicopterState.q).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(flightPitch-.12,flightYaw,0,'YXZ')));
-      const eye=new THREE.Vector3(thirdPerson?.6:0,thirdPerson?2.5:6.8,thirdPerson?1.4:11.5).applyQuaternion(new THREE.Quaternion(...helicopterState.q)).add(new THREE.Vector3(helicopterState.x,helicopterState.y,helicopterState.z));
+      const orientation=viewOrientation.fromArray(helicopterState.q).multiply(viewTilt.setFromEuler(viewEuler.set(flightPitch-.12,flightYaw,0,'YXZ')));
+      const eye=viewEye.set(thirdPerson?.6:0,thirdPerson?2.5:6.8,thirdPerson?1.4:11.5).applyQuaternion(vehicleOrientation.fromArray(helicopterState.q)).add(viewPosition.set(helicopterState.x,helicopterState.y,helicopterState.z));
       world.setView(eye.x,eye.y,eye.z,helicopterState.yaw+flightYaw,flightPitch);world.camera.quaternion.copy(orientation);
       x=helicopterState.x;y=helicopterState.y+1.7;z=helicopterState.z;
       interactionHint.textContent='同索直升机　高度 '+Math.round(helicopterState.y-groundHeight(helicopterState.x,helicopterState.z))+' m　空格上升　E下降　W/S前进/后退　A/D旋转　F着陆后下机';
       interactionHint.classList.add('visible');cross.classList.remove('visible');
     }else if(drivingBoat){
-      const orientation=new THREE.Quaternion(...boatState.q).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(boatPitch-.10,boatYaw,0,'YXZ')));
+      const orientation=viewOrientation.fromArray(boatState.q).multiply(viewTilt.setFromEuler(viewEuler.set(boatPitch-.10,boatYaw,0,'YXZ')));
       const localEye=thirdPerson?new THREE.Vector3(-.32,2.38,-.48):new THREE.Vector3(.75,3.4,4.8);
-      const eye=localEye.applyQuaternion(new THREE.Quaternion(...boatState.q)).add(new THREE.Vector3(boatState.x,boatState.y,boatState.z));
+      const eye=localEye.applyQuaternion(vehicleOrientation.fromArray(boatState.q)).add(viewPosition.set(boatState.x,boatState.y,boatState.z));
       world.setView(eye.x,eye.y,eye.z,boatState.yaw+boatYaw,thirdPerson?-.16:boatPitch);
       if(thirdPerson){cameraTarget.set(boatState.x,boatState.y+.5,boatState.z);world.camera.lookAt(cameraTarget);}
       else world.camera.quaternion.copy(orientation);
@@ -509,7 +512,12 @@ function frame(t:number){
     heading.textContent=`${['N','NE','E','SE','S','SW','W','NW'][Math.round((((-yaw%(2*Math.PI))+(2*Math.PI))%(2*Math.PI))/(Math.PI/4))%8]} ${String(Math.round(((-yaw%(2*Math.PI))+(2*Math.PI))%(2*Math.PI)*180/Math.PI)).padStart(3,'0')}°`;
     coords.textContent=String(Math.round(x))+' E · '+String(Math.round(z))+' N';
 
-    const localRegion=canRest(x,z)?'听松驿站 · 木屋客房':z< -1900?(SITES.map(s=>({s,d:Math.hypot(x-s.x,z-s.z)})).sort((a,b)=>a.d-b.d)[0].s.name):districts[district(x,z)].name;
+    let localRegion=canRest(x,z)?'听松驿站 · 木屋客房':districts[district(x,z)].name;
+    if(!canRest(x,z)&&z< -1900){
+      let nearest=SITES[0],distance=Infinity;
+      for(const site of SITES){const d=(x-site.x)**2+(z-site.z)**2;if(d<distance){distance=d;nearest=site;}}
+      localRegion=nearest.name;
+    }
     destination.textContent=localRegion+'　·　'+guide.update(x,z,yaw,t)+'　 M 地图';
     discover();
   } else {
@@ -578,7 +586,7 @@ function frame(t:number){
     else if(!world.previewReady&&!started)introState.textContent='正在准备附近的在线世界';
   }
   if(!renderPaused&&shouldRenderFrame(mode,lastRender,t,world.slowDevice,previewPending)){
-    if(!drivingBoat)cockpit.mirror(world.renderer,world.scene,t);
+    if(driving!==undefined&&driving!==BOAT_ID&&driving!==HELICOPTER_ID&&driving!==MOTORCYCLE_ID&&driving!==EXCAVATOR_ID&&driving!==AIRPLANE_ID&&driving!==SHIP_ID)cockpit.mirror(world.renderer,world.scene,t);
     world.render(dt);lastRender=t;if(mode==='menu')lastMenuDraw=t;
   }
   requestAnimationFrame(frame);

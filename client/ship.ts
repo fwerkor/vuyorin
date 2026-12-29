@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {batchStaticMeshes} from './static-batches';
 import type {Ship} from '../shared/ship';
 export class ShipModel{
   readonly group=new T.Group();
@@ -37,6 +38,7 @@ export class ShipModel{
     add(new T.CylinderGeometry(.07,.07,1.1,8),dark,0,-.45,0,this.radar);
     add(new T.BoxGeometry(1.65,.08,.22),teal,0,.05,0,this.radar);
     add(new T.CylinderGeometry(.22,.3,.55,12),dark,0,-.05,-1.0,this.radar);
+    batchStaticMeshes(this.group,new Set([this.radar]));
   }
   update(ship:Ship){
     this.group.position.set(ship.x,ship.y,ship.z);this.group.quaternion.set(...ship.q);

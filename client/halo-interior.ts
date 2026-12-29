@@ -15,6 +15,7 @@ const cylinder=new THREE.CylinderGeometry(1,1,1,24);
 const sphere=new THREE.IcosahedronGeometry(1,2);
 const rounded=new RoundedBoxGeometry(1,1,1,3,.09);
 import {pattern} from './surfaces';
+import {batchStaticMeshes} from './static-batches';
 const mats=new Map<HaloFinish,THREE.Material>();
 const textureFiles:Partial<Record<HaloFinish,string>>={
   blacksteel:'graphite', bronze:'brass', marble:'marble', timber:'walnut',
@@ -178,6 +179,7 @@ export function makeHaloExchange(b:Building,lod:number){
     podium.scale.set(36,14,36);podium.position.set(b.x,CITY_BASE+7,b.z);group.add(podium);
   }else for(const part of haloInterior(b))addMesh(group,part,lod);
   decorativeElements(group,b,lod);
+  batchStaticMeshes(group,new Set([...group.children.filter(child=>child instanceof THREE.PointLight)]));
   return group;
 }
 

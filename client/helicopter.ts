@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {batchStaticMeshes} from './static-batches';
 import type {Helicopter} from '../shared/aircraft';
 export class HelicopterModel{
   readonly group=new T.Group();
@@ -39,6 +40,7 @@ export class HelicopterModel{
     }
     add(new T.BoxGeometry(.48,.36,.35),dark,0,1.15,-1.3);
     add(new T.BoxGeometry(.5,.07,.7),rubber,0,.95,-.35);
+    batchStaticMeshes(this.group,new Set([this.rotor,this.tailRotor]));
   }
   update(a:Helicopter){
     this.group.position.set(a.x,a.y,a.z);this.group.quaternion.set(...a.q);

@@ -8,7 +8,7 @@ test('menu renders a single static preview and play is never starved by menu cad
   assert.equal(shouldRenderFrame('menu',100,1500,true,false),false);
   assert.equal(shouldRenderFrame('map',0,1000,false),false);
   assert.equal(shouldRenderFrame('hidden',0,1000,false),false);
-  assert.equal(shouldRenderFrame('play',0,40,true),false);
+  assert.equal(shouldRenderFrame('play',0,40,true),true);
   assert.equal(shouldRenderFrame('play',0,100,true),true);
   assert.equal(shouldRenderFrame('play',0,17,false),true);
 });

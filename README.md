@@ -16,7 +16,7 @@ Open `https://vuyorin.fwerkor.com` and sign in with FWERKOR to enter the shared 
 - At the Whisper Pine lodge helipad, F boards the shared helicopter. Space increases collective lift, E descends, W/S move forward/back, and A/D turn the rudder. V switches between exterior follow and cockpit views. Land and stop before F disembarks.
 - The Mirror Lake north jetty has a side gangway to the larger shared exploration ship. W/S control its heavy propulsion, A/D steer, Space moors, C switches bridge/deck views, and F disembarks at the jetty after stopping.
 - Choose **镜湖北岸码头** on the map and follow the northern jetty to the moored boat. F boards the boat; W/S control the motor, A/D steer the rudder, Space applies mooring braking, and F disembarks at the jetty or a shallow shore. V switches between the close driving view and cockpit view. Deep-water disembarking is rejected. One driver owns the shared boat; disconnect releases it.
-- The quality button cycles automatic effects, low, balanced and high detail. Every manual tier preserves native render resolution. Low disables dynamic shadows, bloom, HDR post-processing and close grass, and reduces city/foliage draw distance. `?quality=low` starts in that tier directly.
+- The quality button cycles automatic effects, low, balanced and high detail. The default and automatic modes preserve native render resolution, native DPR, PBR materials, shadows and post-processing. Static city/vehicle meshes are merged by material and shadow state without removing vertices or dynamic parts; repeated facade textures are shared. Explicit LOW is an opt-in budget mode with reduced effects. `?quality=low` starts in that tier directly.
 
 ## Local development
 

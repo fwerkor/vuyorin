@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {batchStaticMeshes} from './static-batches';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 import {recenter} from '../shared/handling';
@@ -148,8 +149,11 @@ export class Cockpit{
     }
     box(this.wheel,seat,0,.188,.001,.021,.038,.04,.006);
   }
+  finish(){
+    batchStaticMeshes(this.cabin,new Set([this.wheel,this.tach,this.speed]));
+  }
   mirror(renderer:T.WebGLRenderer,scene:T.Scene,time:number){
-    if(!this.cabin.visible||time-this.lastMirror<95||Math.abs(this.head)>1.7)return;
+    if(!this.cabin.visible||time-this.lastMirror<125||Math.abs(this.head)>1.7)return;
     this.lastMirror=time;
     this.rear.position.set(0,1.26,0).applyQuaternion(this.cabin.quaternion).add(this.cabin.position);
     this.rear.quaternion.copy(this.cabin.quaternion).multiply(new T.Quaternion().setFromEuler(new T.Euler(-.048,Math.PI,0,'YXZ')));

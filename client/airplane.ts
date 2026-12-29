@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {batchStaticMeshes} from './static-batches';
 import type {Airplane} from '../shared/airplane';
 export class AirplaneModel{
   readonly group=new T.Group();
@@ -31,6 +32,7 @@ export class AirplaneModel{
       const blade=add(new T.BoxGeometry(.12,1.85,.065),dark,0,.92,0,this.propeller);blade.rotation.z=i*Math.PI*2/3;
     }
     add(new T.BoxGeometry(.22,.12,.65),teal,0,1.16,2.14);
+    batchStaticMeshes(this.group,new Set([this.propeller]));
   }
   update(a:Airplane){
     this.group.position.set(a.x,a.y,a.z);this.group.quaternion.set(...a.q);

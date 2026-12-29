@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {batchStaticMeshes} from './static-batches';
 import type {Excavator} from '../shared/excavator';
 export class ExcavatorModel{
   readonly group=new T.Group();
@@ -34,6 +35,7 @@ export class ExcavatorModel{
     for(let i=0;i<4;i++)add(new T.BoxGeometry(.14,.13,.40),metal,-.4+i*.27,-.28,-.55,this.bucket);
     this.stone=new T.Group();this.stone.name='shared-canyon-stone';scene.add(this.stone);
     add(new T.DodecahedronGeometry(.5,0),new T.MeshStandardMaterial({color:'#8c8773',roughness:.95}),0,0,0,this.stone).scale.set(1.2,.8,1);
+    batchStaticMeshes(this.group,new Set([this.boom,this.bucket]));
   }
   update(m:Excavator,stone:{x:number;y:number;z:number;visible:boolean}){
     this.group.position.set(m.x,m.y,m.z);this.group.quaternion.set(...m.q);

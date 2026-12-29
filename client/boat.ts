@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {batchStaticMeshes} from './static-batches';
 import type {Boat} from '../shared/watercraft';
 
 function hullGeometry(){
@@ -24,6 +25,8 @@ export class ExplorerBoat{
   private wake:T.Points;
   private wakePositions=new Float32Array(96*3);
   private wakePhases=new Float32Array(96);
+  private wakeClock=0;
+  private lastWakeUpdate=0;
   constructor(scene:T.Scene){
     this.group.name='mirror-lake-explorer-boat';scene.add(this.group);
     const hull=new T.MeshStandardMaterial({color:'#e2ded0',roughness:.33,metalness:.14,side:T.DoubleSide});
@@ -81,11 +84,15 @@ export class ExplorerBoat{
     for(let i=0;i<this.wakePhases.length;i++)this.wakePhases[i]=Math.random();
     this.wake=new T.Points(geo,new T.PointsMaterial({color:'#d7eff0',size:.15,transparent:true,opacity:.42,depthWrite:false}));
     this.wake.frustumCulled=false;scene.add(this.wake);
+    batchStaticMeshes(this.group,new Set([this.motor,this.rudder]));
   }
   update(boat:Boat,time:number){
     this.group.visible=true;this.group.position.set(boat.x,boat.y,boat.z);this.group.quaternion.set(...boat.q);
     this.motor.rotation.y=-boat.steer*.8;this.rudder.rotation.z=-boat.steer*4.8;
     this.wake.visible=boat.driver!==''&&Math.abs(boat.speed)>.6;
+    if(!this.wake.visible)return;
+    if(time-this.lastWakeUpdate<33)return;
+    this.lastWakeUpdate=time;
     for(let i=0;i<this.wakePhases.length;i++){
       const t=(time*.0003+this.wakePhases[i])%1,side=i%2?-1:1,spread=.8+t*2.6;
       this.wakePositions[i*3]=boat.x+Math.sin(boat.yaw)*(2.8+t*10)+Math.cos(boat.yaw)*side*spread;
