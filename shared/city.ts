@@ -48,7 +48,7 @@ export function sceneryForChunk(cx: number, cz: number): { trees: ScenicTree[]; 
       trees.push({x,y,z,scale,kind:biome==='wetland'||r>.52?1:0});
     }
     if ((biome==='alpine'||biome==='forest'||biome==='beach'||biome==='canyon'||biome==='snow') && r < .31&&!clear)
-      rocks.push({x,y,z,scale:.65+hash2(x*.7,z*.7)*(biome==='canyon'?4.7:2.5),spin:hash2(x,z)*6.283});
+      rocks.push({x,y,z,scale:.65+hash2(x*.7,z*.7)*(biome==='canyon'?1.35:2.5),spin:hash2(x,z)*6.283});
   }
   const result = {trees,rocks};
   sceneryCache.set(key, result);

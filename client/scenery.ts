@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { ScenicTree, ScenicRock } from '../shared/city';
 import {crown,leaves} from './foliage';
 import {hash2} from '../shared/world';
+import {frontierBiome} from '../shared/frontier';
 function fir(){
   const positions:number[]=[],uv:number[]=[];
   for(let layer=0;layer<9;layer++)for(let j=0;j<8;j++){
@@ -53,7 +54,9 @@ export function makeScenery(treesAll: ScenicTree[], rocksAll: ScenicRock[], lod:
   }
   addTrees(conifers,pine,leafMat);addTrees(broadleaves,broad,broadMat);
   if(rocks.length){
-    const mesh=new THREE.InstancedMesh(rockGeo,stoneMat,rocks.length);
+    const canyon=rocks.some(r=>frontierBiome(r.x,r.z)==='canyon');
+    const rockMaterial=canyon?new THREE.MeshStandardMaterial({color:'#917755',roughness:.96,flatShading:true}):stoneMat;
+    const mesh=new THREE.InstancedMesh(rockGeo,rockMaterial,rocks.length);
     for(let i=0;i<rocks.length;i++){
       const r=rocks[i];dummy.position.set(r.x,(heightAt?.(r.x,r.z)??r.y)+.45*r.scale,r.z);
       dummy.rotation.set(r.spin*.2,r.spin,r.spin*.15);

@@ -16,9 +16,11 @@ const grassMat=new T.MeshLambertMaterial({side:T.DoubleSide});
 const reedGeo=new T.CylinderGeometry(.035,.065,1.65,3).translate(0,.825,0);
 const flowerGeo=new T.IcosahedronGeometry(.12,0);
 const flowerMat=new T.MeshLambertMaterial();
+const litterGeo=new T.CircleGeometry(1,7).rotateX(-Math.PI/2);
+const litterMat=new T.MeshLambertMaterial({side:T.DoubleSide});
 export function ecologyChunk(cx:number,cz:number,lod:number,heightAt?: (x:number,z:number)=>number):T.Group{
   const group=new T.Group();if(lod===2)return group;
-  const d=new T.Object3D(),grass:T.Matrix4[]=[],colors:T.Color[]=[],reeds:T.Matrix4[]=[],flowers:T.Matrix4[]=[],petals:T.Color[]=[];
+  const d=new T.Object3D(),grass:T.Matrix4[]=[],colors:T.Color[]=[],reeds:T.Matrix4[]=[],flowers:T.Matrix4[]=[],petals:T.Color[]=[],litter:T.Matrix4[]=[],litterColors:T.Color[]=[];
   const count=lod===0?1250:270;
   for(let i=0;i<count;i++){
     const x=cx*CHUNK_SIZE+(hash2(cx*113+i*7,cz*31+i*17)-.5)*CHUNK_SIZE;
@@ -33,7 +35,11 @@ export function ecologyChunk(cx:number,cz:number,lod:number,heightAt?: (x:number
       d.scale.set(.7+r*.5,.65+r*.75,.7+r*.5);d.updateMatrix();reeds.push(d.matrix.clone());
     }else{
       const s=.42+r*.68;d.scale.set(s,s*(biome==='canyon'?.5:1),s);d.updateMatrix();grass.push(d.matrix.clone());
-      const color=biome==='canyon'?new T.Color('#9b8851'):new T.Color().setHSL(.19+r*.07,.28+r*.15,.25+r*.10);colors.push(color);
+      const color=biome==='canyon'?new T.Color('#80744f'):biome==='forest'?new T.Color().setHSL(.23+r*.035,.30+r*.12,.18+r*.065):new T.Color().setHSL(.20+r*.045,.26+r*.13,.24+r*.085);colors.push(color);
+      if(lod===0&&biome==='forest'&&noise2(x/9,z/9)>.42){
+        d.position.set(x,y+.012,z);d.rotation.set(0,r*6.28,0);d.scale.set(.35+r*.75,1,.22+r*.55);d.updateMatrix();litter.push(d.matrix.clone());
+        litterColors.push(new T.Color().setHSL(.075+r*.03,.24,.16+r*.09));
+      }
       if(lod===0&&(biome==='meadow'||biome==='alpine')&&r>.92){
         d.position.y+=.55;d.scale.setScalar(.7+r);d.updateMatrix();flowers.push(d.matrix.clone());
         petals.push(new T.Color(['#ddd4a1','#b7c6e4','#b495bf','#e4bfa0'][Math.floor(r*4)%4]));
@@ -47,6 +53,10 @@ export function ecologyChunk(cx:number,cz:number,lod:number,heightAt?: (x:number
   if(reeds.length){
     const mesh=new T.InstancedMesh(reedGeo,new T.MeshLambertMaterial({color:'#778044'}),reeds.length);
     reeds.forEach((m,i)=>mesh.setMatrixAt(i,m));mesh.computeBoundingSphere();group.add(mesh);
+  }
+  if(litter.length){
+    const mesh=new T.InstancedMesh(litterGeo,litterMat,litter.length);
+    litter.forEach((m,i)=>{mesh.setMatrixAt(i,m);mesh.setColorAt(i,litterColors[i]);});mesh.receiveShadow=true;mesh.computeBoundingSphere();group.add(mesh);
   }
   if(flowers.length){
     const mesh=new T.InstancedMesh(flowerGeo,flowerMat,flowers.length);

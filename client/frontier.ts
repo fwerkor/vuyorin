@@ -87,14 +87,20 @@ function roadChunk(cx:number,cz:number,lod:number,heightAt:(x:number,z:number)=>
 }
 
 function sandstoneGeometry(){
-  const pos:number[]=[],colors:number[]=[],idx:number[]=[],rings=18,sides=11;
+  const pos:number[]=[],colors:number[]=[],idx:number[]=[],rings=18,sides=16;
+  // Irregular eroded wall with a broken cap and buried foot. No pointed crown
+  // or regular cone silhouette; preserve the original warm sandstone palette.
   for(let j=0;j<rings;j++){
-    const t=j/(rings-1),terrace=1.32-.72*t-.1*Math.floor(t*5);
+    const t=j/(rings-1),terrace=1.25-.24*t-.06*Math.floor(t*4);
     for(let i=0;i<sides;i++){
-      const a=i/sides*Math.PI*2,r=terrace*(.85+hash2(i,j)*.22);
-      pos.push(Math.cos(a)*r,t-.08,Math.sin(a)*r);
-      const band=j%4===0?new T.Color('#775039'):new T.Color().setHSL(.065,.37,.38+hash2(i,j)*.16);
-      colors.push(band.r,band.g,band.b);
+      const a=i/sides*Math.PI*2;
+      const joint=1+.18*Math.sin(a*3+.5)+.12*Math.cos(a*5-1);
+      const fracture=1+.07*Math.sin(i*1.4+j*.7);
+      const cap=t>.87?1-(t-.87)*.7:1;
+      const r=terrace*joint*fracture*cap;
+      pos.push(Math.cos(a)*r,t-.12,Math.sin(a)*r);
+      const c=new T.Color(.31,.235,.16).multiplyScalar(.93+hash2(i,j)*.12);
+      colors.push(c.r,c.g,c.b);
       if(j<rings-1){const a=j*sides+i,b=j*sides+(i+1)%sides;idx.push(a,b,a+sides,b,b+sides,a+sides);}
     }
   }
@@ -177,13 +183,13 @@ export function frontierChunk(cx:number,cz:number,lod:number,heightAt:(x:number,
   // Natural landmarks are sparse at distance and resolve into strata near the player.
   if(cx>16&&cx<31&&cz< -30&&cz> -45){
     const spires:T.Matrix4[]=[],tints:T.Color[]=[];
-    for(let i=0;i<5;i++){
-      const x=cx*CHUNK_SIZE+(hash2(cx+i,cz)*2-1)*42,z=cz*CHUNK_SIZE+(hash2(i,cz-cx)*2-1)*42;
-      if(nearestRoute(x,z).distance<22)continue;
-      const h=18+hash2(x,z)*39;
-      dummy.position.set(x,heightAt(x,z)+h*.36,z);dummy.rotation.set(.03,hash2(i,3)*6,.05);
-      dummy.scale.set(5+hash2(i,6)*7,h,6+hash2(i,4)*6);dummy.updateMatrix();spires.push(dummy.matrix.clone());
-      tints.push(new T.Color().setHSL(.065,.34,.32+hash2(i,8)*.15));
+    for(let i=0;i<3;i++){
+      const x=cx*CHUNK_SIZE+(hash2(cx+i,cz)*2-1)*36,z=cz*CHUNK_SIZE+(hash2(i,cz-cx)*2-1)*36;
+      if(nearestRoute(x,z).distance<28)continue;
+      const h=12+hash2(x,z)*24;
+      dummy.position.set(x,heightAt(x,z)+h*.04,z);dummy.rotation.set(.015,hash2(i,3)*6,.02);
+      dummy.scale.set(8+hash2(i,6)*9,h,9+hash2(i,4)*8);dummy.updateMatrix();spires.push(dummy.matrix.clone());
+      tints.push(new T.Color(.92,.88,.80));
     }
     if(spires.length){
       const rock=sandstoneGeometry();

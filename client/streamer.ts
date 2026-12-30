@@ -9,6 +9,7 @@ import {frontierChunk} from './frontier';
 import {ecologyChunk} from './ecology';
 import {meshGround} from './terrain-height';
 import {batchStaticMeshes} from './static-batches';
+import {groundDetailChunk} from './ground-detail';
 
 const rings=[2,4,7];
 const terrainDetail={value:1};
@@ -128,6 +129,7 @@ export class WorldStreamer {
     if(result.cz< -19){
       group.add(frontierChunk(result.cx,result.cz,result.lod,ground));
       if(this.quality!=='low'&&result.lod<2)group.add(ecologyChunk(result.cx,result.cz,result.lod,ground));
+      group.add(groundDetailChunk(result.cx,result.cz,result.lod,ground));
     }else group.add(makeCityChunk(result.cx,result.cz,result.lod));
     if(existing)this.release(existing);
     batchStaticMeshes(group);
