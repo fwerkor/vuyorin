@@ -18,7 +18,7 @@ import { PhysicsRuntime, groundHeight, EYE_HEIGHT } from '../shared/physics';
 import { HALO_LEVELS, haloFloorIndex } from '../shared/halo';
 import { DEFAULT_APPEARANCE, HEAD_STYLES, BODY_STYLES, PACK_STYLES, safeAppearance, type Appearance } from '../shared/appearance';
 import type { ClientInput, ServerMessage, PlayerState } from '../shared/protocol';
-import { isMoving, shouldSendInput, welcomeSelf } from '../shared/movement-sync';
+import { isMoving, reconcileSelf, shouldSendInput, welcomeSelf } from '../shared/movement-sync';
 import {shouldRenderFrame} from './render-policy';
 import {catchupSteps,SIMULATION_STEP,shouldHoldPrediction} from '../shared/fixed-step';
 import {PredictionBuffer} from '../shared/prediction';
@@ -215,10 +215,8 @@ function connect(){
       }
       if(self&&driving===undefined){
         prediction.acknowledge(msg.ack);
-        const state={x:self.x,y:self.y,z:self.z,vy:0,grounded:true,jumpHeld:false,interactHeld:false};
-        for(const packet of prediction.pending)physics!.move('local',state,packet,SIMULATION_STEP);
-        ({x,y,z}=state);
-        vy=state.vy;grounded=state.grounded;jumpHeld=state.jumpHeld;
+        const corrected=reconcileSelf({x,y,z},self,isMoving(input()),msg.ack>=stopSeq,grounded);
+        ({x,y,z}=corrected);
       }
       world.syncPlayers(msg.players.filter(p=>p.car===undefined),selfId);
       physics?.syncRemoteActors(msg.players.filter(p=>p.id!==selfId&&p.car===undefined));
@@ -392,7 +390,9 @@ function frame(t:number){
     simulationAccumulator=tickCount.accumulator;
     lastFrame=t;
     const dt=SIMULATION_STEP;
-    for(let tick=0;tick<tickCount.steps;tick++)sendInput(t,true);
+    // One packet per presentation callback, even when several physics steps
+    // catch up. The server advances from the latest controls at 20 Hz.
+    if(tickCount.steps>0)sendInput(performance.now(),true);
     world.prepare(t);
     const motion={x,y,z,vy,grounded,jumpHeld,interactHeld};
     physics!.updateScenery([{x,z}]);

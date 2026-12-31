@@ -1,6 +1,6 @@
 /** Fixed simulation ticks shared by online prediction and the 20 Hz server. */
 export const SIMULATION_STEP=1/20;
-export const MAX_CATCHUP_STEPS=40;
+export const MAX_CATCHUP_STEPS=4;
 export function catchupSteps(elapsedSeconds:number,accumulatorSeconds:number):{steps:number;accumulator:number}{
   const elapsed=Math.max(0,Math.min(2,Number.isFinite(elapsedSeconds)?elapsedSeconds:0));
   const total=Math.max(0,accumulatorSeconds)+elapsed;
