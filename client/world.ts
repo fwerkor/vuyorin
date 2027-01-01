@@ -9,7 +9,7 @@ import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { clampWorld, SEA_LEVEL, SPAWN, terrainHeight } from '../shared/world';
+import { clampWorld, SEA_LEVEL, SPAWN, WORLD_LIMIT, terrainHeight } from '../shared/world';
 import {LAKE,nearestLandmark} from '../shared/frontier';
 import type { PlayerState } from '../shared/protocol';
 import { safeAppearance } from '../shared/appearance';
@@ -77,6 +77,7 @@ export class GameWorld {
   get previewReady(){const s=this.streamer.stats();return s.loaded>0&&s.waiting===0&&s.loaded===s.target;}
   get loadFailed(){return this.streamer.failedChunks>0;}
   private softwareRenderer=false;
+  private shadowLoaded?:number;
   private lastDrawTime=0;
   setQuality(value:string){
     this.adaptive=value==='auto';
@@ -197,11 +198,19 @@ export class GameWorld {
       side: THREE.DoubleSide, depthWrite: true
     });
     this.waterTime = wtime;
-    const water = new THREE.Mesh(new THREE.PlaneGeometry(14000,14000), waterMaterial);
-    water.rotation.x = -Math.PI / 2; water.position.y = SEA_LEVEL + .025;
+    // Explicit world coordinates avoid confusing PlaneGeometry's local Y with
+    // world Z. Cover the entire southern sea, including the far shoreline.
+    const seaGeometry=new THREE.BufferGeometry();
+    seaGeometry.setAttribute('position',new THREE.Float32BufferAttribute([
+      -WORLD_LIMIT,SEA_LEVEL+.025,-2400, WORLD_LIMIT,SEA_LEVEL+.025,-2400,
+      WORLD_LIMIT,SEA_LEVEL+.025,WORLD_LIMIT, -WORLD_LIMIT,SEA_LEVEL+.025,WORLD_LIMIT,
+    ],3));
+    seaGeometry.setAttribute('uv',new THREE.Float32BufferAttribute([0,0,1,0,1,1,0,1],2));
+    seaGeometry.setIndex([0,1,2,0,2,3]);seaGeometry.computeVertexNormals();
+    const water = new THREE.Mesh(seaGeometry, waterMaterial);
+    water.position.set(0,0,0);
     water.frustumCulled = false; this.scene.add(water); this.water = water;
-    // The sea belongs to Azure Coast only. It must never cover the high continental watershed.
-    water.scale.set(.34,.26,1);water.position.set(0,SEA_LEVEL+.025,2100);
+    // Inland/high terrain occludes the water naturally; no hidden Z limit.
     const lake=new THREE.Mesh(new THREE.CircleGeometry(1,128),waterMaterial);
     lake.rotation.x=-Math.PI/2;lake.scale.set(LAKE.rx,LAKE.rz,1);
     // CircleGeometry uses local XY; after the -90deg rotation, local Y maps to world -Z.
@@ -334,9 +343,11 @@ export class GameWorld {
     this.lake.visible=Math.hypot(x-LAKE.x,z-LAKE.z)<2300;
     // Keep the shadow camera fixed between refreshes to avoid sliding shadows.
     const loaded=this.streamer.stats().loaded;
-    const key=this.tier==='low'?'off':Math.round(x/8)+','+Math.round(z/8)+','+Math.min(loaded,36);
+    // Shadow cascades stay fixed for a whole neighbourhood. Loading one tile
+    // or walking eight metres must not redraw the complete shadow map.
+    const key=this.tier==='low'?'off':Math.floor(x/96)+','+Math.floor(z/96)+','+(this.shadowLoaded??-1);
     if(this.sun.userData.shadowKey!==key&&this.tier!=='low'){
-      this.sun.userData.shadowKey=key;
+      this.sun.userData.shadowKey=key;this.shadowLoaded=loaded;
       this.renderer.shadowMap.needsUpdate=true;
       this.sun.position.set(x+144,136,z+92);
       this.sun.target.position.set(x,0,z);this.sun.target.updateMatrixWorld();

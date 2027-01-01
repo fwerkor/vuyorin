@@ -26,6 +26,8 @@ export interface ClientInput {
   sprint: boolean;
   jump: boolean;
   interact?: boolean;
+  /** Position after the browser's full Rapier collision simulation. */
+  pose?: {x:number;y:number;z:number;vy:number;grounded:boolean};
 }
 export type ClientMessage = {type:"vehicle";requestId:number;kind?:'car'|'boat'|'helicopter'|'motorcycle'|'excavator'|'airplane'|'ship';boat?:boolean} | {type:"floor";floor:number} | {type:'operate';requestId:number} | ClientInput | { type: 'ping'; sent: number } | { type:'appearance'; appearance:Appearance };
 export type ServerMessage =
@@ -35,4 +37,5 @@ export type ServerMessage =
   | { type: 'operateResult'; requestId:number; accepted:boolean; message?:string }
   | { type: 'presence'; online: number }
   | { type: 'pong'; sent: number }
+  | { type: 'correction'; x:number;y:number;z:number;reason:string }
   | { type: 'error'; message: string };

@@ -38,6 +38,10 @@ export class MotorPool{
   private spin=new Float32Array(Math.max(...this.cars.map(c=>c.id))+1);
   private matrix=new T.Matrix4();
   private wheelMatrix=new T.Matrix4();
+  private wheelLocal=new T.Matrix4();
+  private wheelSpin=new T.Matrix4();
+  private bodyMatrix=new T.Matrix4();
+  private wheelPositions=Array.from({length:4},()=>new T.Vector3());
   private quaternion=new T.Quaternion();
   private targetQuaternion=new T.Quaternion();
   private axisY=new T.Vector3(0,1,0);
@@ -85,14 +89,18 @@ export class MotorPool{
   private draw(c:Car,dt:number){
     const slot=this.slots.get(c.id);
     if(slot===undefined)return;
-    const m=this.matrix.makeRotationFromQuaternion(this.quaternion.fromArray(c.q)).setPosition(c.x,c.y,c.z);
+    const m=this.bodyMatrix.makeRotationFromQuaternion(this.quaternion.fromArray(c.q)).setPosition(c.x,c.y,c.z);
     if(c.id===this.hidden)m.makeTranslation(0,-800,0);
     for(const mesh of this.layers){mesh.setMatrixAt(slot,m);mesh.instanceMatrix.needsUpdate=true;}
     this.spin[c.id]-=c.speed*dt/.354;
     for(let j=0;j<4;j++){
-      const t=this.wheelMatrix.makeRotationY(j<2?c.steer:0).multiply(this.matrix.makeRotationX(this.spin[c.id]));
-      t.setPosition(j%2?.871:-.871,c.wheels[j],j<2?-1.36:1.36).premultiply(m);
-      for(const mesh of this.wheels){mesh.setMatrixAt(4*slot+j,t);mesh.instanceMatrix.needsUpdate=true;}
+      // Preserve the chassis transform while calculating the wheel spin.
+      // A single mutable matrix here would replace the body's translation.
+      const local=this.wheelLocal.makeRotationY(j<2?c.steer:0)
+        .multiply(this.wheelSpin.makeRotationX(this.spin[c.id]));
+      local.setPosition(this.wheelPositions[j].set(j%2?.965:-.965,c.wheels[j],j<2?-1.36:1.36));
+      const world=this.wheelMatrix.copy(local).premultiply(m);
+      for(const mesh of this.wheels){mesh.setMatrixAt(4*slot+j,world);mesh.instanceMatrix.needsUpdate=true;}
     }
   }
   receive(cars:Car[]){

@@ -4,6 +4,7 @@ import WebSocket, { WebSocketServer } from 'ws';
 import type { Server as HTTPServer, IncomingMessage } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { SPAWN, wrapAngle } from '../shared/world.js';
+import {plausiblePlayerPose} from '../shared/player-report.js';
 import { PhysicsRuntime, EYE_HEIGHT, groundHeight } from '../shared/physics.js';
 import { DEFAULT_APPEARANCE, validAppearance } from '../shared/appearance.js';
 import type { ClientInput, ClientMessage, PlayerState, ServerMessage } from '../shared/protocol.js';
@@ -17,7 +18,7 @@ import {ExcavatorWorld,EXCAVATOR_ID} from '../shared/excavator.js';
 import {AirplaneWorld,AIRPLANE_ID} from '../shared/airplane.js';
 import {ShipWorld,SHIP_ID} from '../shared/ship.js';
 
-interface Actor { lastInputAt:number; socket: WebSocket; user: User; state: PlayerState; input: ClientInput; lastSeq: number; vy: number; grounded: boolean; jumpHeld: boolean; interactHeld:boolean; }
+interface Actor { lastInputAt:number; socket: WebSocket; user: User; state: PlayerState; input: ClientInput; lastSeq: number; vy: number; grounded: boolean; jumpHeld: boolean; interactHeld:boolean; clientDriven:boolean; lastPoseAt:number; }
 const actors = new Map<string, Actor>();
 const DEFAULT_INPUT: ClientInput = { type: 'input', seq: 0, forward: 0, strafe: 0, yaw: 0, sprint: false, jump: false, interact:false };
 const TICK_MS = 50;
@@ -36,6 +37,7 @@ const send = (ws: WebSocket, msg: ServerMessage) => {
   if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
 };
 function integrate(a: Actor, dt: number, physics: PhysicsRuntime) {
+  if(a.clientDriven)return;
   const m = a.input;
   const motion = { x:a.state.x, y:a.state.y, z:a.state.z, vy:a.vy, grounded:a.grounded, jumpHeld:a.jumpHeld, interactHeld:a.interactHeld };
   physics.move(a.state.id,motion,m,dt);
@@ -86,7 +88,7 @@ export function attachMultiplayer(server: HTTPServer, physics: PhysicsRuntime,
       const cy=groundHeight(cx,cz)+EYE_HEIGHT;
       if(physics.canOccupy(cx,cy,cz)){spawnX=cx;spawnZ=cz;spawnY=cy;break;}
     }
-    const actor: Actor = { lastInputAt:Date.now(),socket, user, state: { id, name: user.name, x: spawnX, y: spawnY, z: spawnZ, yaw: 0, appearance:{...DEFAULT_APPEARANCE} }, input: { ...DEFAULT_INPUT }, lastSeq: 0, vy: 0, grounded: true, jumpHeld: false, interactHeld:false };
+    const actor: Actor = { lastInputAt:Date.now(),lastPoseAt:Date.now(),clientDriven:false,socket, user, state: { id, name: user.name, x: spawnX, y: spawnY, z: spawnZ, yaw: 0, appearance:{...DEFAULT_APPEARANCE} }, input: { ...DEFAULT_INPUT }, lastSeq: 0, vy: 0, grounded: true, jumpHeld: false, interactHeld:false };
     actors.set(id, actor);
     activeByUser.set(user.id,id);
     physics.setActorPosition(id,actor.state);
@@ -106,7 +108,7 @@ export function attachMultiplayer(server: HTTPServer, physics: PhysicsRuntime,
         send(socket,{type:'vehicleResult',requestId:msg.requestId,accepted,car:actor.state.car,
           message:accepted?undefined:action.message??(actor.state.car===undefined?'请靠近空车，确保车门前没有遮挡':'请停稳并留出下车空间')});
         if(accepted){
-          actor.lastInputAt=Date.now();actor.vy=0;actor.grounded=true;actor.jumpHeld=false;
+          actor.lastInputAt=Date.now();actor.vy=0;actor.grounded=true;actor.jumpHeld=false;actor.clientDriven=false;
           actor.input={...DEFAULT_INPUT,yaw:actor.state.yaw};
         }
       }else if(msg?.type==='operate'&&Number.isSafeInteger(msg.requestId)&&msg.requestId>0){
@@ -118,6 +120,16 @@ export function attachMultiplayer(server: HTTPServer, physics: PhysicsRuntime,
         requestCabin(physics.cabin,feet(actor),msg.floor,[...actors.values()].map(feet));
       }else if (validInput(msg)) {
         if (msg.seq <= actor.lastSeq) return;
+        if(msg.pose&&actor.state.car===undefined){
+          const elapsed=(Date.now()-actor.lastPoseAt)/1000;
+          if(!plausiblePlayerPose(actor.state,msg.pose,elapsed,physics.cabin,(x,y,z)=>physics.canOccupy(x,y,z,id))){
+            send(socket,{type:'correction',...actor.state,reason:'position_rejected'});return;
+          }
+          actor.state.x=msg.pose.x;actor.state.y=msg.pose.y;actor.state.z=msg.pose.z;
+          actor.vy=msg.pose.vy;actor.grounded=msg.pose.grounded;
+          actor.lastPoseAt=Date.now();actor.clientDriven=true;
+          physics.setActorPosition(id,actor.state);
+        }
         actor.lastSeq = msg.seq;
         actor.input = msg;actor.lastInputAt=Date.now();
       } else if (msg?.type === 'appearance' && validAppearance(msg.appearance)) {

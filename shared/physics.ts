@@ -197,13 +197,14 @@ export class PhysicsRuntime {
     this.world.step();
   }
   /** Use the same capsule and collider queries for safe, non-overlapping spawns. */
-  canOccupy(x:number,y:number,z:number):boolean {
+  canOccupy(x:number,y:number,z:number,ignoreActorId?:string):boolean {
     this.world.step();
     let blocked=false;
+    const ignored=ignoreActorId?this.actors.get(ignoreActorId)?.collider:undefined;
     this.world.intersectionsWithShape(
       {x,y:y-EYE_HEIGHT+CAPSULE_MIDDLE,z},{x:0,y:0,z:0,w:1},
       new RAPIER.Capsule(CAPSULE_HALF_HEIGHT,PLAYER_RADIUS+.045),
-      () => {blocked=true;return false;}
+      collider => {if(collider.handle===ignored?.handle)return true;blocked=true;return false;}
     );
     return !blocked;
   }

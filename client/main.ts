@@ -18,7 +18,7 @@ import { PhysicsRuntime, groundHeight, EYE_HEIGHT } from '../shared/physics';
 import { HALO_LEVELS, haloFloorIndex } from '../shared/halo';
 import { DEFAULT_APPEARANCE, HEAD_STYLES, BODY_STYLES, PACK_STYLES, safeAppearance, type Appearance } from '../shared/appearance';
 import type { ClientInput, ServerMessage, PlayerState } from '../shared/protocol';
-import { isMoving, reconcileSelf, shouldSendInput, welcomeSelf } from '../shared/movement-sync';
+import { isMoving, shouldSendInput, welcomeSelf } from '../shared/movement-sync';
 import {shouldRenderFrame} from './render-policy';
 import {catchupSteps,SIMULATION_STEP,shouldHoldPrediction} from '../shared/fixed-step';
 import {PredictionBuffer} from '../shared/prediction';
@@ -198,6 +198,11 @@ function connect(){
       showToast(msg.message);
       if(pendingVehicle){pendingVehicle=false;}
     }
+    else if(msg.type==='correction'){
+      x=msg.x;y=msg.y;z=msg.z;vy=0;grounded=true;jumpHeld=false;
+      physics?.setActorPosition('local',{x,y,z});
+      prediction.clear();lastSent=null;showToast('位置已由共享世界校正');
+    }
     else if(msg.type==='snapshot') {
       physics!.cabin=msg.cabin;
       pool.receive(msg.cars);
@@ -215,8 +220,8 @@ function connect(){
       }
       if(self&&driving===undefined){
         prediction.acknowledge(msg.ack);
-        const corrected=reconcileSelf({x,y,z},self,isMoving(input()),msg.ack>=stopSeq,grounded);
-        ({x,y,z}=corrected);
+        // The browser owns ordinary pedestrian prediction. Snapshots are for
+        // other players, not a second simulation that rewinds local motion.
       }
       world.syncPlayers(msg.players.filter(p=>p.car===undefined),selfId);
       physics?.syncRemoteActors(msg.players.filter(p=>p.id!==selfId&&p.car===undefined));
@@ -251,6 +256,7 @@ function sendInput(now:number,urgent=false):void {
   const m=input();
   if(!shouldSendInput(m,lastSent,now-lastInput,urgent,driving!==undefined))return;
   const packet:ClientInput={...m,seq:++seq};
+  if(driving===undefined&&!pendingVehicle)packet.pose={x,y,z,vy,grounded};
   socket.send(JSON.stringify(packet));
   if(!isMoving(packet) && (!lastSent || isMoving(lastSent)))stopSeq=packet.seq;
   lastSent=packet;
